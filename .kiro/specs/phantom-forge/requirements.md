@@ -6,6 +6,13 @@ Phantom Forge is a haunted 3D product-website generator built on the existing BT
 
 The generator extends the existing Cloudflare Pages + D1 + Workers AI stack. It adds three new pages (`forge.html`, `forge.js`, `preview.html`), two new API functions (`functions/api/generate.js`, `functions/api/site.js`), two new D1 tables, and an `AI` binding in `wrangler.toml`. All existing files remain structurally unchanged; `market.js` and all third-party brand references are removed as a prerequisite.
 
+**Key privacy and architecture constraints:**
+
+- **Uploaded GLB files never leave the browser.** Only text fields (and optionally the sanitised list of mesh node names) are sent to `generate.js`. There is no server-side GLB upload, no body size limit for binary data, and no server-side MIME check on model files. A client-side file size limit protects the browser; the server enforces only a small JSON body limit.
+- **Shareable URLs are available only for the built-in BT-4 sample.** Uploaded GLBs cannot be shared via D1 link because the model bytes are never stored server-side. The UI explains this and offers the ZIP export instead.
+- **The AI writes marketing copy only.** For the built-in BT-4 sample, the 46 part annotations are the curated entries already in the project; the LLM must not generate or override them. For uploaded models, annotations come from GLB node names as-is.
+- **Generation progress uses four real stages** (submitted → AI generating → validating → rendering), not a fake percentage. Each completed stage lights one rune; the aria-live region announces each stage.
+
 Acceptance criteria use **EARS** notation:  
 - **When** [trigger] **the system shall** [behaviour]  
 - **While** [state] **the system shall** [behaviour]  
@@ -33,7 +40,7 @@ As a creator, I want to describe my product in a short form so that the generato
 
 1.4 The system shall include a hidden honeypot field (`name="website"`). When that field has any non-empty value, `generate.js` shall return `{ ok: true }` without calling Workers AI or writing to D1 (silent discard, identical to the `notify.js` pattern).
 
-1.5 The system shall support both `application/json` and `multipart/form-data` content types in `generate.js`, parsing each correctly before validation (identical to the `notify.js` content-type branch pattern).
+1.5 `generate.js` shall accept only `application/json` requests. `forge.js` shall serialise the form values to JSON before submitting. Requests with any other `Content-Type` shall be rejected with HTTP 415 (consistent with §6.5).
 
 1.6 The brand color field shall accept and transmit a valid 6-digit hex color string. If the submitted value is not a valid 6-digit hex color, `generate.js` shall reject it with `{ ok: false, error: 'bad_color' }` and HTTP 400. **[PBT]**
 
@@ -48,13 +55,15 @@ As a creator, I want to pick the built-in BT-4 sample or upload my own GLB so I 
 
 2.1 The form shall present a model selector with at least one built-in option: the BT-4 sample (`public/models/bt4_tr.glb`). The option label shall use neutral generic copy from `i18n.js` and must not include any third-party brand name.
 
-2.2 The form shall include a file input that accepts `.glb` files only (enforced via `accept=".glb"` and server-side MIME/extension check). When a non-GLB file is selected, the system shall display an inline error and clear the input.
+2.2 The form shall include a file input that accepts `.glb` files only (enforced client-side via `accept=".glb"`). When a non-`.glb` file is selected (checked by file extension in `forge.js`), the system shall display an inline error and clear the input. No GLB file is ever uploaded to the server; this check is purely client-side.
 
-2.3 The system shall enforce a GLB upload size limit of **50 MB**. When the selected file exceeds this limit, the system shall display an inline error before the form is submitted. The server (`generate.js`) shall also reject uploads larger than 50 MB with `{ ok: false, error: 'file_too_large' }` and HTTP 413. **[PBT]**
+2.3 The system shall enforce a client-side GLB size limit of **50 MB**. When the selected file exceeds this limit, `forge.js` shall display an inline error before the form is submitted and prevent submission. The server receives no GLB bytes and therefore performs no server-side file size check. **[PBT]**
 
-2.4 When the user selects a built-in model, the file input shall be hidden and no file upload shall occur.
+2.4 When the user selects a built-in model, the file input shall be hidden and no file bytes shall be sent to the server.
 
 2.5 When the user selects "upload my own" and clears the file input without choosing a file, the system shall treat model selection as incomplete and prevent form submission.
+
+2.6 When the user selects "upload my own" and a valid GLB is loaded client-side, `forge.js` shall extract the list of named mesh node names from the GLB (capped at 80, sanitised to plain text with no HTML), and may include that list in the JSON payload sent to `generate.js` so the AI can reference part names when writing copy. The GLB bytes themselves shall never be included in the payload.
 
 ---
 
@@ -74,13 +83,13 @@ As a user, I want the generator interface to feel like a haunted workshop so tha
 | Arcane glowing form labels | Active-field focus indicator |
 | Floating particle field | Ambient idle state (no generation in progress) |
 | Summoning circle animation | Generation in-progress spinner |
-| Rune seal fill progress | Percentage progress of the generation request (0 → 100 %) |
+| Four rune seals (one per stage) | Real generation stage tracker: each rune lights when its stage completes — stage 1 submitted, stage 2 AI generating, stage 3 validating, stage 4 rendering |
 | Ghost-green (`#19c27f`) pulse on CTA | Call-to-action hover/focus state |
 | Fog dissipation on completion | Transition from loading state to preview revealed |
 
 3.3 While generation is in progress, the system shall disable the submit button and all form inputs to prevent double-submission.
 
-3.4 The system shall expose an `aria-live="polite"` region that announces generation state changes (idle → generating → complete / failed) in the active language.
+3.4 The system shall expose an `aria-live="polite"` region that announces each of the four real generation stages as they complete — submitted, AI generating, validating, rendering — and the final outcome (complete or failed) in the active language. Stage announcements shall use `i18n.js` keys. The region shall not announce fake percentage values.
 
 3.5 The system shall use CSS custom properties prefixed `--pf-*` for all Phantom Forge style tokens, adding them to `style.css` without modifying any existing CSS variable declarations.
 
@@ -97,15 +106,17 @@ As a creator, I want the AI to turn my product description into a complete bilin
 
 **Acceptance criteria**
 
-4.1 `generate.js` shall call `env.AI.run('@cf/meta/llama-3.1-8b-instruct', { messages })` using the `AI` binding declared in `wrangler.toml`.
+4.1 `generate.js` shall call `env.AI.run(<model>, { messages })` using the `AI` binding declared in `wrangler.toml`. The model shall be a Workers AI text-generation model available on the free tier that handles both Chinese and English reliably and consistently returns well-formed JSON. The specific model identifier shall be selected and justified during the design phase; it shall not be hard-coded in this requirements document.
 
-4.2 The system prompt sent to the LLM shall instruct the model to return **only** a valid JSON object matching the site spec schema (§5), with no prose before or after the JSON.
+4.2 The system prompt sent to the LLM shall instruct the model to return **only** a valid JSON object matching the site spec schema (§5), with no prose before or after the JSON. The prompt shall instruct the model to generate marketing copy (`copy.zh`, `copy.en`, `sections`, `palette`, `lighting`) only. For the built-in BT-4 sample, the prompt shall explicitly state that the `parts` field must be returned as an empty array; part annotations for BT-4 are pre-curated in the project and are never generated or overridden by the AI. For uploaded models, the prompt may include the sanitised node name list (from §2.6) so the AI can reference part names in copy, but the generated `parts` array is used for display only as a fallback when no curated annotations exist.
 
 4.3 The prompt shall pass through sanitised versions of: product name, description, audience, and brand color hex. All four values shall be escaped before string interpolation into the prompt. **[PBT]**
 
 4.4 The system shall enforce a generation timeout of 25 seconds. If the Workers AI call does not return within this limit, `generate.js` shall respond with `{ ok: false, error: 'timeout' }` and HTTP 504.
 
 4.5 The system shall not log product name, description, or audience text to `console.error` or any persistent store unless a D1 write fails (in which case only an opaque error code, not the user's input, shall be logged).
+
+4.6 `generate.js` shall enforce a maximum JSON request body size of **8 KB** (sufficient for all text fields and the capped node name list). Requests exceeding this shall be rejected immediately with `{ ok: false, error: 'bad_request' }` and HTTP 413. No binary data is accepted; GLB bytes are never sent to this endpoint.
 
 ---
 
@@ -126,7 +137,7 @@ As a developer maintaining this project, I want every generated spec to conform 
 
 5.5 `sections` shall be an array of objects, each with `id` (string) and `order` (integer). The array shall contain between 1 and 8 items; if the LLM returns fewer than 1 or more than 8, `generate.js` shall truncate or reject with an error rather than passing the malformed array to the renderer. **[PBT]**
 
-5.6 `parts` shall be an array of at most 46 objects, each with `node` (string) and `label` object containing `zh` and `en` strings. If the LLM returns more than 46 parts, only the first 46 shall be kept. **[PBT]**
+5.6 `parts` shall be an array of at most 46 objects, each with `node` (string) and `label` object containing `zh` and `en` strings. If the LLM returns more than 46 parts, only the first 46 shall be kept. For the built-in BT-4 sample, `generate.js` shall enforce that `parts` is an empty array in the LLM response (per §4.2); the 46 curated BT-4 annotations already in the project are merged in by `forge.js` client-side and are never sourced from the AI. **[PBT]**
 
 5.7 All string values extracted from the LLM response shall be stripped of HTML tags before storage or rendering. The system shall use a tag-stripping function (not `innerHTML` with raw LLM output) applied to every string field. **[PBT]**
 
@@ -153,9 +164,9 @@ As a contest judge, I want to use the generator freely without hitting rate limi
 
 6.4 The rate limit counter shall use a sliding or fixed 1-hour window. After the window expires, the counter shall reset automatically via a TTL check on the stored timestamp rather than a background worker. **[PBT]**
 
-6.5 `generate.js` shall validate that the GLB upload (when present) is processed only as binary data for three.js; it shall never be executed, eval'd, or interpreted as script.
+6.5 `generate.js` shall validate that the request body is JSON only and contains no binary data. The endpoint shall reject any request whose `Content-Type` is not `application/json` with HTTP 415.
 
-6.6 The system shall enforce a combined maximum request body size of **52 MB** (50 MB GLB + headers/fields overhead) in `generate.js`. Requests exceeding this shall be rejected immediately with HTTP 413.
+6.6 The JSON body size limit is defined in §4.6 (8 KB). Requests exceeding this limit shall be rejected with HTTP 413 before any further processing.
 
 ---
 
@@ -178,7 +189,7 @@ As a creator, I want to see my generated site rendered live inside the forge pag
 
 7.6 When a loaded GLB contains exactly one mesh node, the teardown tab shall be visible but disabled (`aria-disabled="true"`), with a user-readable explanatory message in the active language (sourced from `i18n.js`) explaining why teardown is unavailable. The UI shall never fail silently.
 
-7.7 Part annotation labels in the preview shall be sourced from `parts` in the spec for the BT-4 built-in model (up to 46 curated entries). For uploaded GLBs, annotations shall use the GLB node names as-is; no AI-generated annotation labels shall be applied to uploaded models.
+7.7 Part annotation labels in the preview shall be sourced as follows: for the built-in BT-4 sample, `forge.js` shall use the 46 curated annotations already in the project (merged client-side from `i18n.js` or equivalent), never from the AI-generated `parts` field. For uploaded GLBs, annotations shall use the GLB node names as-is; no AI-generated annotation labels shall be applied to uploaded models.
 
 7.8 The preview shall respond to `langchange` events on `document` and re-render all dynamic copy (section headlines, part labels, CTA text) from the active language's keys in `copy.zh` / `copy.en` without reloading the GLB.
 
@@ -206,11 +217,11 @@ As a creator, I want to download a self-contained static site so that I can host
 ### 9 — Export: Shareable URL and D1 Persistence
 
 **User story**  
-As a creator, I want a shareable link so that judges and collaborators can view my generated site in their browser without downloading anything.
+As a creator using the built-in BT-4 sample, I want a shareable link so that judges and collaborators can view my generated site in their browser without downloading anything.
 
 **Acceptance criteria**
 
-9.1 After a successful generation, `generate.js` shall write the validated and sanitised site spec JSON to a new D1 table (`forge_sites`) and return a `slug` (a URL-safe random string of at least 12 characters) in the response.
+9.1 After a successful generation with the **built-in BT-4 sample**, `generate.js` shall write the validated and sanitised site spec JSON to a new D1 table (`forge_sites`) and return a `slug` (a URL-safe random string of at least 12 characters) in the response. For uploaded GLB models, no slug shall be generated and no spec shall be written to D1, because the GLB is not available server-side.
 
 9.2 `site.js` shall export `onRequestGet` that accepts a `slug` path parameter, retrieves the matching spec from D1, and returns it as `application/json`. If no matching slug exists, it shall return HTTP 404 with `{ ok: false, error: 'not_found' }`.
 
@@ -223,6 +234,8 @@ As a creator, I want a shareable link so that judges and collaborators can view 
 9.6 The system shall not return whether a slug already exists when writing a new spec (no enumeration leak). Slug collisions shall be handled silently by generating a new slug and retrying once; if the second attempt also collides, the function shall return HTTP 500 with `{ ok: false, error: 'server' }`.
 
 9.7 The spec stored in D1 shall be the post-validation, post-sanitisation version — never the raw LLM output string.
+
+9.8 When the user has an uploaded GLB selected and generation completes, `forge.js` shall not display a shareable URL option. Instead, it shall display a message in the active language (sourced from `i18n.js`) explaining that sharing requires the built-in sample model, and shall direct the user to use the ZIP export (§8) instead.
 
 ---
 
@@ -299,14 +312,14 @@ The following requirements are marked **[PBT]** because they describe transforma
 |---|---|
 | 1.3 | Input strings from 0 to ≫ max length; boundary at exactly max and max+1 |
 | 1.6 | Arbitrary strings as hex color; valid 6-digit hex must pass, all others must fail |
-| 2.3 | File sizes from 0 to ≫ 50 MB; boundary at exactly 50 MB and 50 MB + 1 byte |
+| 2.3 | Client-side file sizes from 0 to ≫ 50 MB; boundary at exactly 50 MB and 50 MB + 1 byte; check is in `forge.js`, not the server |
 | 4.3 | Arbitrary Unicode strings in product fields; output prompt must never contain unescaped `<`, `>`, `&`, `"` |
 | 5.1 | Generated spec objects; `v` must always be present and equal to 1 |
 | 5.2 | Spec objects with arbitrary missing fields; validator must reject any that lack required keys |
 | 5.3 | Arbitrary `accent`/`bg` values; valid hex must pass, invalid must be rejected |
 | 5.4 | Arbitrary `lighting` strings; only `studio`, `showroom`, `dusk`, `spot` are valid |
 | 5.5 | `sections` arrays of length 0 to ≫ 8; truncation/rejection must be consistent |
-| 5.6 | `parts` arrays of length 0 to ≫ 46; only the first 46 must survive |
+| 5.6 | `parts` arrays of length 0 to ≫ 46; only the first 46 must survive; for BT-4 the AI-returned array must always be empty |
 | 5.7 | Arbitrary strings containing HTML tags; output must have zero tag characters |
 | 5.9 | Arbitrary byte sequences from LLM; only valid JSON must parse successfully |
 | 6.4 | Request timestamps across hour boundaries; counter must reset correctly |
