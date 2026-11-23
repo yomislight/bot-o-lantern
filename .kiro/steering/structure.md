@@ -13,7 +13,7 @@
 │   ├── forge.js              # NEW: forge UI logic
 │   ├── i18n.js               # All copy (zh + en); single source of truth
 │   ├── style.css             # Single stylesheet
-│   ├── market.js             # Binance ticker (BT-4 only; not used by forge pages)
+│   ├── market.js             # Live price panel — to be removed (no third-party brand names on any page)
 │   └── models/
 │       └── bt4_tr.glb        # BT-4 Draco-compressed model (2.9 MB)
 ├── functions/
@@ -46,9 +46,9 @@
 
 ## i18n.js structure
 
-All string keys live in `STR.zh` and `STR.en`. Add paired keys for every new UI string. The `BOTS` array is BT-4-specific — Phantom Forge uses a different data structure (`PARTS`) for generated part annotations, which should also live in `i18n.js` for any static labels.
+All string keys live in `STR.zh` and `STR.en`. Add paired keys for every new UI string. The `BOTS` array is BT-4-specific and must use neutral generic module names — no third-party brand names. Phantom Forge uses a different data structure (`PARTS`) for generated part annotations, which should also live in `i18n.js` for any static labels.
 
-Do not add product-specific data (bot URLs, trading copy) to Phantom Forge pages.
+Do not add product-specific data (trading copy, external brand references) to any page.
 
 ## Functions conventions
 

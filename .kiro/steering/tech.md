@@ -11,12 +11,12 @@
 
 | File | Role |
 |------|------|
-| `public/robot.js` | 3D engine. Shared by story mode (`index.html`) and play mode (`play.html`). Reads `data-mode` on `<body>` to branch. Imports from `i18n.js` and `market.js`. |
+| `public/robot.js` | 3D engine. Shared by story mode (`index.html`) and play mode (`play.html`). Reads `data-mode` on `<body>` to branch. Imports from `i18n.js`. |
 | `public/i18n.js` | Single source of truth for all copy. Exports `STR` (key→string map), `BOTS` (module data array), `t()`, `bot()`, `applyLang()`, `setLang()`, `getLang()`. All new copy must go here. |
 | `public/style.css` | Single stylesheet. No CSS preprocessor. |
 | `public/index.html` | Story mode: scroll-driven camera, `data-mode="story"`. |
 | `public/play.html` | Play mode configurator, `data-mode="play"`. Tabs: lighting / x-ray / teardown / modules. |
-| `public/market.js` | Binance ticker — **remove or gate** when building Phantom Forge pages (no third-party brand names). |
+| `public/market.js` | Live price panel — **must be removed** from all pages. No third-party brand names are permitted anywhere in the repository or deployed site. |
 | `functions/api/notify.js` | D1 email subscription endpoint. Pattern for all new API functions. |
 | `schema.sql` | D1 schema. Extend, never destructively alter. |
 | `wrangler.toml` | Cloudflare Pages config. D1 binding `DB`. Workers AI binding must be added as `AI`. |
@@ -38,6 +38,13 @@
 - Accent color is controlled by `accentHex` (default `0x19c27f`). Generated palettes update this variable.
 - GLB files are loaded with `GLTFLoader` + `DRACOLoader` (Draco decoder from jsDelivr). Keep the same CDN path.
 - `applyLang()` fires `langchange` on `document`; all dynamic copy re-renders must listen to that event.
+
+## Uploaded GLB feature contract
+
+- X-ray and all lighting presets are guaranteed for every uploaded GLB.
+- Teardown splits on existing named mesh nodes only; cap at 80 nodes. Do not attempt programmatic geometry splitting.
+- When a GLB has only one mesh node, disable the teardown tab and display a clear explanatory message. Never fail silently.
+- Part annotations beyond GLB node names are only available for the built-in BT-4 sample (46 curated parts). Uploaded models carry no pre-written annotations.
 
 ## Workers AI
 
