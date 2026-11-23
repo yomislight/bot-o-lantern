@@ -22,12 +22,11 @@
 <div class="veil" aria-hidden="true"></div>
 <div class="loader" id="loader"><span class="label">BT-4</span><i id="loadBar"></i></div>
 <button class="hotspot" id="hotspot" type="button" aria-hidden="true" tabindex="-1"><span id="hotNo">01</span></button>
-<div class="price-tag" id="priceTag" aria-hidden="true"><b id="ptPrice"></b><span>BTC · 24H</span></div>
 
 <header class="top">
   <a class="mark" href="#hero">BT<i></i>4</a>
   <nav class="top-nav" aria-label="Sections">
-    <a href="#m0" data-i18n="nav.modules"></a><a href="#xray" data-i18n="nav.xray"></a><a href="#teardown" data-i18n="nav.teardown"></a><a href="#live" data-i18n="nav.live"></a><a href="#specs" data-i18n="nav.specs"></a><a href="play.html" class="nav-play" data-i18n="nav.play"></a>
+    <a href="#m0" data-i18n="nav.modules"></a><a href="#xray" data-i18n="nav.xray"></a><a href="#teardown" data-i18n="nav.teardown"></a><a href="#specs" data-i18n="nav.specs"></a><a href="play.html" class="nav-play" data-i18n="nav.play"></a>
   </nav>
   <div class="top-right">
     <a class="top-play" href="play.html" data-i18n="nav.play"></a>
@@ -46,11 +45,6 @@
       <p class="hero-sub" data-i18n-html="hero.sub"></p>
     </div>
     <div class="hero-foot">
-      <div class="ticker" id="ticker" data-status="connecting">
-        <span class="tk-live"><i></i><span id="tkStatus"></span></span>
-        <span class="tk-sym">BTC <b id="tkBtc">—</b> <small id="tkBtcChg"></small></span>
-        <span class="tk-sym">ETH <b id="tkEth">—</b> <small id="tkEthChg"></small></span>
-      </div>
       <a class="scroll-cue" href="#m0" aria-label="Scroll"><svg viewBox="0 0 24 16"><path d="M4 3l8 6 8-6M4 9l8 6 8-6"/></svg></a>
       <p class="hero-note" data-i18n="hero.note"></p>
     </div>
@@ -79,20 +73,6 @@
       </div>
     </div>
     <span class="key" data-key="tear1" style="top:150vh"></span>
-  </section>
-
-  <section class="scene live" id="live" data-key="live" data-rail="LIVE">
-    <div class="copy">
-      <p class="label"><span class="no">LIVE</span><i class="rule"></i><span data-i18n="live.label"></span></p>
-      <h2 class="title" data-i18n-html="live.title"></h2>
-      <dl class="stats">
-        <div><dt>BTC / USDT</dt><dd id="lvPrice">—</dd></div>
-        <div><dt data-i18n="live.tps"></dt><dd><span id="lvTps">—</span><small data-i18n="live.tpsUnit"></small></dd></div>
-        <div><dt data-i18n="live.rpm"></dt><dd><span id="lvRpm">—</span><small>rpm</small></dd></div>
-      </dl>
-      <p class="body" data-i18n="live.body"></p>
-      <p class="fine"><span data-i18n="live.src"></span> · <span id="lvTime">--:--:--</span> <span data-i18n="live.upd"></span> · <span data-i18n="live.disc"></span></p>
-    </div>
   </section>
 
   <section class="scene statement play-teaser" id="playTeaser" data-key="play" data-rail="PLAY">

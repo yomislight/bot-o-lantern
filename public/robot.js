@@ -5,7 +5,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { market } from './market.js?v=1';
 import { t, bot, applyLang, getLang } from './i18n.js?v=3';
 
 const V3 = THREE.Vector3;
@@ -16,7 +15,7 @@ const arrow = '<i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 let accentHex = 0x19c27f;
 // 會被語言切換事件用到的狀態，先宣告（applyLang 會同步觸發 langchange）
-let tpsSmooth = 0, coreSpeed = 0.5, playSel = -1, pulseOn = true, autoDemo = null, io = null;
+let coreSpeed = 0.5, playSel = -1, pulseOn = true, autoDemo = null, io = null;
 let playTick = () => {}, dockH = 0;
 
 /* ---------- 文案：靜態的交給 i18n，動態的（模組段、規格表、試玩卡片）在這裡依語言重畫 ---------- */
@@ -29,21 +28,18 @@ function renderStoryCopy() {
       <h2 class="title">${esc(b.name)}</h2>
       <p class="part">${esc(b.where)}</p>
       <p class="body">${esc(b.desc)}</p>
-      <dl class="facts"><div><dt>${t('mod.safe')}</dt><dd>${esc(b.safe)}</dd></div><div><dt>${t('mod.price')}</dt><dd class="price">US$5</dd></div></dl>
-      <a class="cta" href="${b.url}" target="_blank" rel="noopener"><span>${t('mod.cta')}</span>${arrow}</a>
+      <dl class="facts"><div><dt>${t('mod.safe')}</dt><dd>${esc(b.safe)}</dd></div></dl>
     </div>`;
     if (io) io.observe(el.firstElementChild);
   }
-  $('specTable').innerHTML = `<div class="spec-row head" role="row"><span>${t('specs.no')}</span><span>${t('specs.module')}</span><span>${t('specs.what')}</span><span>${t('specs.safe')}</span><span>${t('specs.price')}</span><span></span></div>`
+  $('specTable').innerHTML = `<div class="spec-row head" role="row"><span>${t('specs.no')}</span><span>${t('specs.module')}</span><span>${t('specs.what')}</span><span>${t('specs.safe')}</span></div>`
     + [0, 1, 2, 3].map((i) => { const b = bot(i); return `<div class="spec-row" role="row"><span class="no">0${i + 1}</span><span class="nm">${esc(b.name)}</span>
-      <span class="what">${esc(b.desc)}</span><span class="safe">${esc(b.safe)}</span><span class="pr">US$5</span>
-      <a href="${b.url}" target="_blank" rel="noopener" aria-label="${esc(t('mod.cta'))} · ${esc(b.name)}">${arrow}</a></div>`; }).join('');
+      <span class="what">${esc(b.desc)}</span><span class="safe">${esc(b.safe)}</span></div>`; }).join('');
 }
 function fillCard(i) {
   const b = bot(i);
   setText('pcNo', `0${i + 1}`); setText('pcPart', b.part); setText('pcName', b.name);
   setText('pcWhere', b.where); setText('pcDesc', b.desc); setText('pcSafe', b.safe);
-  $('pcLink').href = b.url;
 }
 function renderModChips() {
   const box = $('modChips');
@@ -58,7 +54,6 @@ if (!PLAY) {
 document.addEventListener('langchange', () => {
   if (!PLAY) renderStoryCopy();
   else { renderModChips(); if (playSel >= 0) fillCard(playSel); }
-  updateTicker();
 });
 applyLang();
 
@@ -284,81 +279,13 @@ const _q = new THREE.Quaternion(), _ax = new V3();
 robot.updateMatrixWorld(true);
 const modPos = modules.map((m) => m.group.getWorldPosition(new V3()));
 
-/* ---------- 地上的 BTC 24 小時走勢圈（幣安公開行情） ---------- */
-// 一圈＝24 小時（留 10% 缺口分出頭尾），離中心越遠價格越高；最新價停在機身右前方，亮點會呼吸。
-const PR_IN = 0.72, PR_OUT = 1.08, PR_END = 1.2, PR_SPAN = Math.PI * 2 * 0.9, PR_W = 0.009;
-const prAngle = (i, n) => PR_END - PR_SPAN * (1 - i / Math.max(1, n - 1));
-const prMat = new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
-const prFillMat = new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
-const prLine = new THREE.Mesh(new THREE.BufferGeometry(), prMat);
-const prFill = new THREE.Mesh(new THREE.BufferGeometry(), prFillMat);
-prLine.position.y = 0.006; prFill.position.y = 0.005;
-const prBase = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xffffff, transparent: true, opacity: 0, dashSize: 0.025, gapSize: 0.04 }));
-prBase.position.y = 0.005;
-const prDot = new THREE.Mesh(new THREE.SphereGeometry(0.018, 16, 12), new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0 }));
-const prPulse = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.036, 32), new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
-prPulse.rotation.x = -Math.PI / 2;
-[prFill, prBase, prLine, prPulse, prDot].forEach((o, i) => (o.renderOrder = 3 + i)); // 地板是半透明的，要排在它後面畫
-scene.add(prLine, prFill, prBase, prDot, prPulse);
-const polar = (a, r) => ({ x: Math.sin(a) * r, z: Math.cos(a) * r });
-const strip = (inner, outer) => {
-  const n = inner.length, pos = new Float32Array(n * 6), idx = [];
-  for (let i = 0; i < n; i++) {
-    pos.set([inner[i].x, 0, inner[i].z, outer[i].x, 0, outer[i].z], i * 6);
-    if (i) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  return g;
-};
-let prVersion = -1, prShow = 0;
-function rebuildPriceRing() {
-  const ser = market.series, n = ser.length;
-  if (n < 2) return;
-  const lo = Math.min(...ser), hi = Math.max(...ser), rng = hi - lo || 1;
-  const R = ser.map((v) => PR_IN + ((v - lo) / rng) * (PR_OUT - PR_IN));
-  const A = ser.map((_, i) => prAngle(i, n));
-  prLine.geometry.dispose();
-  prLine.geometry = strip(A.map((a, i) => polar(a, R[i] - PR_W)), A.map((a, i) => polar(a, R[i] + PR_W)));
-  prFill.geometry.dispose();
-  prFill.geometry = strip(A.map((a) => polar(a, R[0])), A.map((a, i) => polar(a, R[i])));
-  const pts = [];
-  for (let i = 0; i <= 120; i++) { const p = polar(prAngle(i, 121), R[0]); pts.push(new V3(p.x, 0, p.z)); }
-  prBase.geometry.dispose();
-  prBase.geometry = new THREE.BufferGeometry().setFromPoints(pts);
-  prBase.computeLineDistances();
-  const e = polar(A[n - 1], R[n - 1]);
-  prDot.position.set(e.x, 0.018, e.z);
-  prPulse.position.set(e.x, 0.007, e.z);
-}
-
-/* ---------- 光色：模組、走勢圈、介面強調色一起換 ---------- */
+/* ---------- 光色：模組、介面強調色一起換 ---------- */
 function setAccent(hex) {
   accentHex = hex;
   const c = new THREE.Color(hex);
   for (const m of modules) { m.accent.color.copy(c); m.accent.emissive.copy(c); }
   accentGlow.color.copy(c); accentGlow.emissive.copy(c);
-  for (const m of [prMat, prFillMat, prDot.material, prPulse.material]) m.color.copy(c);
   document.documentElement.style.setProperty('--accent', '#' + c.getHexString());
-}
-
-/* ---------- 行情文字 ---------- */
-function fmt(v, d) { return v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
-function fmtChg(c) { return (c >= 0 ? '+' : '−') + Math.abs(c).toFixed(2) + '%'; }
-function updateTicker() {
-  const st = market.status, rpm = Math.round((coreSpeed * 60) / (Math.PI * 2));
-  const tk = $('ticker');
-  if (tk) tk.dataset.status = st;
-  setText('tkStatus', t(st === 'live' ? 'tk.live' : st === 'offline' ? 'tk.offline' : 'tk.connecting'));
-  if (market.btc) {
-    const p = fmt(market.btc.price, 1);
-    setText('tkBtc', p); setText('tkBtcChg', fmtChg(market.btc.chg)); setText('lvPrice', p); setText('ptPrice', p); setText('plBtc', p);
-  }
-  if (market.eth) { setText('tkEth', fmt(market.eth.price, 2)); setText('tkEthChg', fmtChg(market.eth.chg)); }
-  setText('lvTps', st === 'live' ? tpsSmooth.toFixed(1) : '—');
-  setText('lvRpm', rpm); setText('plRpm', rpm);
-  if (market.updatedAt) setText('lvTime', new Date(market.updatedAt).toLocaleTimeString('en-GB', { hour12: false }));
 }
 
 /* ---------- 狀態：goal 是要去的值，cur 是畫面上的值（帶慣性） ---------- */
@@ -366,7 +293,7 @@ function updateTicker() {
 const goal = { az: 0.5, el: 0.08, dist: 6.4, tx: 0, ty: 0.98, tz: 0, ox: 0, oy: 0, x: 0, u: 0 };
 const cur = { az: 1.4, el: 0.2, dist: 11, tx: 0, ty: 1, tz: 0, ox: 0.14, oy: 0.02, x: 0, u: 0 };
 const selW = [0, 0, 0, 0];
-let heroW = 0, liveW = 0, autoSpin = 0;
+let heroW = 0, autoSpin = 0;
 let drag = null, dragAz = 0, dragEl = 0, idle = 99;
 const pointers = new Map();
 
@@ -409,7 +336,6 @@ function sampleScroll() {
   if (b.sel >= 0) selW[b.sel] += s;
   const at = (k) => (a === KF[k] ? 1 - s : 0) + (b === KF[k] ? s : 0);
   heroW = at('hero');
-  liveW = at('live');
 }
 let updateChrome = () => {};
 if (!PLAY) {
@@ -608,8 +534,8 @@ const clock = new THREE.Clock();
 const tmp = new V3();
 const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const hotEl = $('hotspot'), hotNo = $('hotNo'), tearCount = $('tearCount'), plParts = $('plParts');
-const specsEl = $('specs'), tagEl = $('priceTag');
-let irisOpen = 0, gearAng = 0, tkTimer = 0, lastSel = -1, lastCount = -1;
+const specsEl = $('specs');
+let irisOpen = 0, gearAng = 0, lastSel = -1, lastCount = -1;
 
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -672,10 +598,7 @@ function tick() {
   }
   if (loose !== lastCount) { if (tearCount) tearCount.textContent = loose; if (plParts) plParts.textContent = loose; lastCount = loose; }
 
-  // 模組動態：光圈、核心齒輪（跟著 BTC 成交速度）、記憶板、雷達、光
-  const live = market.status === 'live';
-  tpsSmooth += ((live ? market.tps : 0) - tpsSmooth) * k(1.5);
-  coreSpeed = (live ? 0.25 + Math.min(tpsSmooth, 150) / 150 * 1.6 : 0.5) * (1 + selW[1] * 0.8);
+  // 模組動態：光圈、核心齒輪（固定轉速）、記憶板、雷達、光
   gearAng += dt * coreSpeed;
   for (const sp of spinners) sp.o.quaternion.copy(sp.q0).premultiply(_q.setFromAxisAngle(_ax.set(0, 0, 1), gearAng * sp.k));
   irisOpen += ((selW[0] > 0.5 || cur.u > 0.3 ? 1 : 0.2) - irisOpen) * k(3);
@@ -692,39 +615,20 @@ function tick() {
   });
   accentGlow.emissiveIntensity = PLAY && pulseOn ? 0.5 + Math.sin(time * 2.2) * 0.25 : 0.5;
 
-  // 走勢圈：有資料才淡入，拆解時收起來
-  if (market.version !== prVersion && market.series.length > 1) { prVersion = market.version; rebuildPriceRing(); }
-  const ringGoal = market.series.length > 1 && market.status !== 'offline' ? 1 - cur.u : 0;
-  prShow += (ringGoal - prShow) * k(2);
-  prMat.opacity = 0.95 * prShow;
-  prFillMat.opacity = 0.16 * prShow;
-  prBase.material.opacity = (lightName === 'showroom' ? 0 : 0.25) * prShow;
-  prDot.material.opacity = prShow;
-  const ph = (time * 0.8) % 1;
-  prPulse.scale.setScalar(1 + ph * 2.4);
-  prPulse.material.opacity = prShow * (1 - ph) * 0.8;
-  if ((tkTimer -= dt) <= 0) { tkTimer = 0.5; updateTicker(); }
 
   // 首頁捲到淺色規格段、整個蓋住舞台時就不畫
   const covered = !PLAY && specsEl.getBoundingClientRect().top <= 0;
   if (!covered && w > 0 && h > 0) renderer.render(scene, camera);
 
-  // 畫面上的標記：目前模組的編號圈、最新價標籤
+  // 畫面上的標記：目前模組的編號圈
   let si = -1, sw = 0;
   selW.forEach((v, i) => { if (v > sw) { sw = v; si = i; } });
-  if (si >= 0 && liveW < 0.5) {
+  if (si >= 0) {
     if (si !== lastSel) { hotNo.textContent = `0${si + 1}`; lastSel = si; }
     modules[si].group.getWorldPosition(tmp).project(camera);
     hotEl.style.transform = `translate(${(tmp.x * 0.5 + 0.5) * w}px, ${(-tmp.y * 0.5 + 0.5) * h}px)`;
     hotEl.style.opacity = sw > 0.6 && cur.u < 0.2 ? (sw - 0.6) / 0.4 : 0;
   } else hotEl.style.opacity = 0;
-  if (tagEl) {
-    prDot.getWorldPosition(tmp).project(camera);
-    const px = (tmp.x * 0.5 + 0.5) * w, py = (-tmp.y * 0.5 + 0.5) * h, tw = tagEl.offsetWidth;
-    const left = px + 14 + tw > w - 12;
-    tagEl.style.transform = `translate(${left ? px - 14 - tw : px + 14}px, ${py - 12}px)`;
-    tagEl.style.opacity = market.btc && !covered && tmp.z < 1 ? prShow * Math.max(MOBILE ? 0 : heroW, liveW) : 0; // 手機首屏會壓到標題，只在行情段顯示
-  }
   requestAnimationFrame(tick);
 }
 $('loader').classList.add('done');

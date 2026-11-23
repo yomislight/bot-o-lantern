@@ -15,7 +15,7 @@ button{cursor:pointer}
 svg path{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 
 /* 寬體字：Archivo 的寬度軸開到 125 */
-.display,.title,.label,.mark,.top-nav,.count,.stats dd,.spec-table .nm,.specs-head h2,.rail button,.ticker,.price-tag b,.hotspot{font-family:var(--wide);font-stretch:125%}
+.display,.title,.label,.mark,.top-nav,.count,.spec-table .nm,.specs-head h2,.rail button,.hotspot{font-family:var(--wide);font-stretch:125%}
 .label{display:flex;align-items:center;gap:14px;font-size:11px;font-weight:500;letter-spacing:.16em;text-transform:uppercase;color:var(--mute)}
 .label .no{color:var(--accent)}
 .rule{display:inline-block;width:72px;height:1px;background:currentColor;opacity:.6}
@@ -67,13 +67,6 @@ main{position:relative;z-index:2}
 .display{margin-top:18px;font-size:clamp(84px,13vw,196px);line-height:.86;font-weight:800;letter-spacing:-.01em}
 .hero-sub{margin-top:18px;font-size:clamp(18px,1.7vw,24px);font-weight:300;letter-spacing:.04em;color:rgba(242,243,245,.86)}
 .hero-foot{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;margin-top:44px}
-.ticker{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 22px;font-size:11px;letter-spacing:.06em;color:var(--mute)}
-.ticker b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
-.ticker small{font-size:10px}
-.tk-live{display:flex;align-items:center;gap:7px;letter-spacing:.16em;text-transform:uppercase}
-.tk-live i{width:6px;height:6px;border-radius:50%;background:var(--dim)}
-.ticker[data-status="live"] .tk-live{color:var(--accent)}
-.ticker[data-status="live"] .tk-live i{background:var(--accent);animation:blink 1.6s infinite}
 .scroll-cue{justify-self:center;width:30px;color:var(--mute);animation:cue 2.4s infinite}
 .hero-note{justify-self:end;font-size:11px;letter-spacing:.1em;color:var(--dim)}
 
@@ -82,7 +75,7 @@ main{position:relative;z-index:2}
 .module.right{justify-content:flex-end}
 .module .title{word-break:keep-all;margin-top:22px;font-size:clamp(30px,3.2vw,46px);line-height:1.08;font-weight:700}
 .module .part{margin-top:10px;font-size:13px;letter-spacing:.06em;color:var(--mute)}
-.module .body,.statement .body,.live .body{margin-top:22px;font-size:15px;line-height:1.85;color:rgba(242,243,245,.78)}
+.module .body,.statement .body{margin-top:22px;font-size:15px;line-height:1.85;color:rgba(242,243,245,.78)}
 .facts{margin-top:28px;border-top:1px solid var(--line)}
 .facts div{display:flex;justify-content:space-between;gap:20px;padding:13px 0;border-bottom:1px solid var(--line);font-size:13px}
 .facts dt{color:var(--mute);white-space:nowrap}
@@ -92,7 +85,7 @@ main{position:relative;z-index:2}
 
 /* 敘述段 */
 .statement{display:flex;align-items:flex-end;padding:0 9vw 14vh}
-.statement .title,.live .title,.notify .title{margin-top:22px;font-size:clamp(28px,3vw,44px);line-height:1.18;font-weight:700}
+.statement .title,.notify .title{margin-top:22px;font-size:clamp(28px,3vw,44px);line-height:1.18;font-weight:700}
 
 /* 拆解段（加長，內容黏在畫面上） */
 .teardown{min-height:250vh}
@@ -103,12 +96,6 @@ main{position:relative;z-index:2}
 .count em{font-style:normal}
 .key{position:absolute;left:0;width:1px;height:1px}
 
-/* 即時行情段 */
-.live{display:flex;align-items:center;justify-content:flex-end;padding:0 9vw}
-.stats{display:grid;grid-template-columns:repeat(3,auto);gap:0 34px;margin-top:30px;padding:20px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.stats dt{font-size:10.5px;letter-spacing:.12em;color:var(--mute);text-transform:uppercase}
-.stats dd{margin-top:8px;font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-.stats small{margin-left:5px;font-size:11px;font-weight:400;color:var(--mute)}
 .fine{margin-top:18px;font-size:11px;line-height:1.7;color:var(--dim)}
 
 /* 淺色規格段 */
@@ -144,10 +131,6 @@ main{position:relative;z-index:2}
 /* 3D 上的標記 */
 .hotspot{position:fixed;left:0;top:0;z-index:3;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:1px solid var(--accent);color:var(--ink);font-size:10px;font-weight:600;display:grid;place-items:center;opacity:0;pointer-events:none;transition:opacity .4s;background:rgba(5,7,11,.35);backdrop-filter:blur(4px)}
 .hotspot::after{content:"";position:absolute;inset:-1px;border-radius:50%;border:1px solid var(--accent);animation:ping 2s infinite}
-.price-tag{position:fixed;left:0;top:0;z-index:3;pointer-events:none;display:flex;flex-direction:column;gap:2px;opacity:0;transition:opacity .4s;white-space:nowrap}
-.price-tag b{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
-.price-tag span{font-size:9px;letter-spacing:.14em;color:var(--mute)}
-
 /* 段落淡入 */
 .reveal{opacity:0;transform:translateY(24px);filter:blur(6px);transition:opacity 1s cubic-bezier(.2,.7,.2,1),transform 1s cubic-bezier(.2,.7,.2,1),filter 1s}
 .reveal.in{opacity:1;transform:none;filter:none}
@@ -172,15 +155,13 @@ main{position:relative;z-index:2}
   .hero-foot{grid-template-columns:1fr auto;gap:14px}
   .hero-note{display:none}
   .scroll-cue{grid-column:2;grid-row:1}
-  .module,.module.right,.statement,.live{align-items:flex-end;justify-content:flex-start;padding:0 18px 8vh}
+  .module,.module.right,.statement{align-items:flex-end;justify-content:flex-start;padding:0 18px 8vh}
   .scene .copy{max-width:none;width:100%}
   .veil{background:linear-gradient(180deg,rgba(5,7,11,.6) 0,rgba(5,7,11,0) 14%,rgba(5,7,11,0) 42%,rgba(5,7,11,.82) 62%,rgba(5,7,11,.92) 100%)}
-  .module .body,.statement .body,.live .body{font-size:14px;margin-top:14px}
+  .module .body,.statement .body{font-size:14px;margin-top:14px}
   .facts{margin-top:18px}
   .teardown .sticky{padding:0 18px 8vh}
   .count b{font-size:72px}
-  .stats{grid-template-columns:repeat(3,1fr);gap:0 12px}
-  .stats dd{font-size:18px}
   .specs{padding:80px 18px}
   .specs-head{gap:16px}
   .spec-table{margin-top:44px}
@@ -207,7 +188,7 @@ main{position:relative;z-index:2}
 .top.on-paper .top-play{color:#0a7a4f;border-color:#0a7a4f}
 :root[data-lang="en"]{--body:"Archivo","Noto Sans TC",system-ui,sans-serif}
 :root[data-lang="en"] .hero-sub{font-stretch:100%;letter-spacing:.01em}
-:root[data-lang="en"] .module .body,:root[data-lang="en"] .statement .body,:root[data-lang="en"] .live .body{font-size:15.5px;line-height:1.7;letter-spacing:.005em}
+:root[data-lang="en"] .module .body,:root[data-lang="en"] .statement .body{font-size:15.5px;line-height:1.7;letter-spacing:.005em}
 :root[data-lang="en"] .title{letter-spacing:-.005em}
 .play-teaser{align-items:center}
 
