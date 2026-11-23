@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BT-4 · Play</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=34">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<!-- 試玩：像車廠的配置器，全螢幕機身＋底部分類選項。光效、透視、拆解、模組都在這裡自由調 -->
+<body data-mode="play" class="play" data-light="studio">
+<div id="stage" data-i18n-aria="pl.hint"></div>
+<div class="veil" aria-hidden="true"></div>
+<div class="loader" id="loader"><span class="label">BT-4</span><i id="loadBar"></i></div>
+<button class="hotspot" id="hotspot" type="button" aria-hidden="true" tabindex="-1"><span id="hotNo">01</span></button>
+
+<header class="top">
+  <a class="back" href="index.html"><i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M10 3L5 8l5 5"/></svg></i><span data-i18n="pl.back"></span></a>
+  <p class="mark">BT<i></i>4<span class="mark-sub" data-i18n="pl.title"></span></p>
+  <div class="top-right">
+    <div class="lang" role="group" aria-label="Language"><button type="button" data-lang="zh">中</button><span>/</span><button type="button" data-lang="en">EN</button></div>
+  </div>
+</header>
+
+<aside class="pl-readout" aria-live="off">
+  <div><span data-i18n="pl.parts"></span><b><em id="plParts">0</em> / <em id="plTotal">0</em></b></div>
+  <div><span data-i18n="pl.core"></span><b><em id="plRpm">0</em> rpm</b></div>
+  <div><span>BTC</span><b id="plBtc">—</b></div>
+</aside>
+
+<aside class="pl-card" id="plCard" hidden>
+  <p class="label"><span class="no" id="pcNo">01</span><i class="rule"></i><span id="pcPart"></span></p>
+  <h2 id="pcName"></h2>
+  <p class="pc-where" id="pcWhere"></p>
+  <p class="pc-desc" id="pcDesc"></p>
+  <dl class="facts"><div><dt data-i18n="mod.safe"></dt><dd id="pcSafe"></dd></div><div><dt data-i18n="mod.price"></dt><dd class="price">US$5</dd></div></dl>
+  <a class="cta" id="pcLink" href="#" target="_blank" rel="noopener"><span data-i18n="mod.cta"></span><i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></svg></i></a>
+</aside>
+
+<div class="pl-tools">
+  <button type="button" id="plSpin" class="pl-chip" aria-pressed="true"><span data-i18n="pl.spin"></span></button>
+  <button type="button" id="plReset" class="pl-chip"><span data-i18n="pl.reset"></span></button>
+</div>
+<p class="pl-hint" data-i18n="pl.hint"></p>
+
+<div class="pl-dock">
+  <!-- 每個分類一個面板；同時只顯示一個 -->
+  <div class="pl-panel" data-panel="light">
+    <div class="pl-group">
+      <p class="pl-cap" data-i18n="pl.scene"></p>
+      <div class="swatches" id="lightSw">
+        <button type="button" data-light="studio" class="sw sw-studio"><i></i><span data-i18n="pl.l.studio"></span></button>
+        <button type="button" data-light="showroom" class="sw sw-showroom"><i></i><span data-i18n="pl.l.showroom"></span></button>
+        <button type="button" data-light="dusk" class="sw sw-dusk"><i></i><span data-i18n="pl.l.dusk"></span></button>
+        <button type="button" data-light="spot" class="sw sw-spot"><i></i><span data-i18n="pl.l.spot"></span></button>
+      </div>
+    </div>
+    <div class="pl-group">
+      <p class="pl-cap" data-i18n="pl.glow"></p>
+      <div class="swatches" id="glowSw">
+        <button type="button" data-glow="19c27f" class="sw dot" style="--c:#19c27f"><i></i><span data-i18n="pl.g.green"></span></button>
+        <button type="button" data-glow="6fb7ff" class="sw dot" style="--c:#6fb7ff"><i></i><span data-i18n="pl.g.ice"></span></button>
+        <button type="button" data-glow="ffae42" class="sw dot" style="--c:#ffae42"><i></i><span data-i18n="pl.g.amber"></span></button>
+        <button type="button" data-glow="f4f4f0" class="sw dot" style="--c:#f4f4f0"><i></i><span data-i18n="pl.g.white"></span></button>
+      </div>
+    </div>
+    <div class="pl-group pl-sliders">
+      <label><span class="pl-cap" data-i18n="pl.angle"></span><input type="range" id="plAngle" min="0" max="360" value="40"></label>
+      <label class="pl-toggle"><span class="pl-cap" data-i18n="pl.pulse"></span><button type="button" id="plPulse" class="pl-chip" aria-pressed="true" data-i18n="pl.on"></button></label>
+    </div>
+  </div>
+  <div class="pl-panel" data-panel="xray" hidden>
+    <div class="pl-group pl-wide">
+      <label><span class="pl-cap" data-i18n="pl.xray"></span><input type="range" id="plXray" min="0" max="100" value="0"><b class="pl-val" id="plXrayVal">0%</b></label>
+      <div class="pl-quick" data-target="plXray"><button type="button" data-v="0">0</button><button type="button" data-v="50">50</button><button type="button" data-v="100">100</button></div>
+    </div>
+  </div>
+  <div class="pl-panel" data-panel="tear" hidden>
+    <div class="pl-group pl-wide">
+      <label><span class="pl-cap" data-i18n="pl.tear"></span><input type="range" id="plTear" min="0" max="1000" value="0"><b class="pl-val" id="plTearVal">0%</b></label>
+      <button type="button" id="plAuto" class="pl-chip"><span data-i18n="pl.auto"></span></button>
+    </div>
+  </div>
+  <div class="pl-panel" data-panel="mod" hidden>
+    <div class="pl-group">
+      <div class="mod-chips" id="modChips"></div>
+    </div>
+  </div>
+  <nav class="pl-tabs" role="tablist">
+    <button type="button" role="tab" data-tab="light" aria-selected="true"><span data-i18n="pl.tab.light"></span></button>
+    <button type="button" role="tab" data-tab="xray" aria-selected="false"><span data-i18n="pl.tab.xray"></span></button>
+    <button type="button" role="tab" data-tab="tear" aria-selected="false"><span data-i18n="pl.tab.tear"></span></button>
+    <button type="button" role="tab" data-tab="mod" aria-selected="false"><span data-i18n="pl.tab.mod"></span></button>
+  </nav>
+</div>
+
+<script type="module" src="robot.js?v=32"></script>
+</body>
+</html>
