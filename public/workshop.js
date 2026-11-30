@@ -12,10 +12,28 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { KINDS, PALETTES, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf } from './bots.js?v=3';
-import { t } from './i18n.js?v=10';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { KINDS, PALETTES, ACCESSORIES, PROCEDURAL, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf } from './bots.js?v=4';
+import { t } from './i18n.js?v=11';
 
 const PART_URL = (k) => `models/parts/${k}.glb?v=1`;
+const ACC_URL = (id) => `models/acc/${id}.glb?v=2`;
+// GLB accessory ids (everything in the catalogue that is not procedural)
+const ACC_IDS = [...new Set(Object.values(ACCESSORIES).flat().filter((id) => id !== 'none' && !PROCEDURAL.has(id)))];
+const ACC_SLOT = { wings_bat: 'back', hat_witch: 'head_top', lantern: 'hand', bucket: 'hand' }; // used when the GLB has no extras
+const SLOT_FRAC = { back: 0.55, head_top: 0.42, hand: 0.3 }; // accessory size as a fraction of the bot height, times extras.scale
+const HAT_SINK = { pumpkin: 0.14, ghost: 0.04, bat: 0.04 }; // how far a hat sits into the head bbox top (fraction of head height)
+// Selective bloom (three.js "selective bloom" pattern). Emissive things sit on layer BLOOM_LAYER. The bloom composer renders the
+// scene with every other mesh swapped to one shared black material (so they still occlude) and non-bloom sprites hidden; bot and
+// accessory shaders output emissive only during that pass (uniform uEmitOnly). A ShaderPass then adds the result to the normal frame.
+// Threshold is 0 because only emissive pixels are non-black. `gain` multiplies emissive terms (1 = same as snapshots).
+// Tune on a real screen with ?bs=<strength> and ?bg=<gain>.
+const BLOOM = { strength: 0.8, radius: 0.35, threshold: 0, gain: 1 };
+const BLOOM_LAYER = 1;
 const EYE_MODE = { pumpkin: 0, ghost: 1, bat: 0 }; // 0: bright texels glow, 1: dark texels glow
 const ACCENT = 0xff7a1a;
 const IDLE_MS = 2000; // stop rendering this long after the last input or animation
@@ -82,7 +100,7 @@ function analyse(kind, gltf) {
   const pos = (n) => { const o = get(n); return o ? new THREE.Vector3().setFromMatrixPosition(o.matrixWorld) : null; };
   const b = box.body;
   const c = b.getCenter(new THREE.Vector3());
-  const sock = { head: pos('socket_head') || new THREE.Vector3(c.x, b.max.y, c.z), handR: pos('socket_hand_R') || new THREE.Vector3(b.max.x, c.y, c.z) };
+  const sock = { head: pos('socket_head') || new THREE.Vector3(c.x, b.max.y, c.z), handR: pos('socket_hand_R') || new THREE.Vector3(b.max.x, c.y, c.z), back: pos('socket_back'), hat: pos('socket_hat') };
   return { kind, root, p, box, sock };
 }
 
@@ -91,13 +109,17 @@ async function loadKinds(onProgress) {
   const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
   let done = 0;
   const out = [];
-  await Promise.all(KINDS.map(async (k, i) => {
+  const accs = {}; // id -> gltf; a missing or broken file just stays absent
+  const accJobs = ACC_IDS.map(async (id) => {
+    try { accs[id] = await loader.loadAsync(ACC_URL(id)); } catch { /* option is hidden */ }
+  });
+  await Promise.all([...KINDS.map(async (k, i) => {
     const g = await loader.loadAsync(PART_URL(k));
     out[i] = analyse(k, g);
     onProgress?.(++done / KINDS.length);
-  }));
+  }), ...accJobs]);
   draco.dispose();
-  return out;
+  return { kdata: out, accs };
 }
 
 function toPhysical(src) {
@@ -113,8 +135,14 @@ export async function createWorkshop(container, opts = {}) {
   const { onProgress, embed = false, interactive = true, stitchIntro = true, theme = 'night', rig: rigOn = false } = opts;
   const LAB = theme === 'lab';
   const T = THEMES[LAB ? 'lab' : 'night'];
-  const PERF = new URLSearchParams(location.search).get('perf') === '1';
-  const kdata = await loadKinds((p) => onProgress?.(p * 0.7));
+  const qs = new URLSearchParams(location.search);
+  const PERF = qs.get('perf') === '1';
+  const BLOOM_ON = qs.get('perf') !== 'lite';
+  if (qs.get('bs') && Number.isFinite(+qs.get('bs'))) BLOOM.strength = +qs.get('bs');
+  if (qs.get('bg') && Number.isFinite(+qs.get('bg'))) BLOOM.gain = +qs.get('bg');
+  const EMIT = { value: 0 }; // 1 only while the bloom pass renders: shaders output emissive light alone
+  const { kdata, accs } = await loadKinds((p) => onProgress?.(p * 0.7));
+  const GAIN = { value: BLOOM_ON ? BLOOM.gain : 1 }; // emissive multiplier shared by every hooked material (1 for snapshots)
   const rmq = window.matchMedia('(prefers-reduced-motion: reduce)');
   const reduced = () => rmq.matches;
   const events = new EventTarget();
@@ -131,8 +159,34 @@ export async function createWorkshop(container, opts = {}) {
   renderer.domElement.style.touchAction = interactive ? 'none' : 'pan-y';
   const cv = renderer.domElement;
 
+  // Post: render (HDR, MSAA) -> bloom -> output (tone mapping + sRGB). Built and compiled at load, never recreated.
+  // Bloom composer (emissive only, no MSAA, half-res blur on mobile) feeds mixPass in the final composer:
+  //   bloomComposer: RenderPass (swapped materials) -> UnrealBloomPass          (stays in its own render target)
+  //   composer:      RenderPass (normal) -> mixPass (adds bloom) -> OutputPass  (tone mapping + sRGB)
+  let composer = null, bloomComposer = null, bloomPass = null;
+  if (BLOOM_ON) {
+    const small = matchMedia('(max-width: 900px)').matches;
+    bloomComposer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
+    bloomComposer.renderToScreen = false;
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(2, 2), BLOOM.strength, BLOOM.radius, BLOOM.threshold);
+    if (small) { const setSize = bloomPass.setSize.bind(bloomPass); bloomPass.setSize = (w, h) => setSize(Math.max(2, w >> 1), Math.max(2, h >> 1)); }
+    bloomComposer.addPass(new RenderPass(null, null)); // scene and camera are set below
+    bloomComposer.addPass(bloomPass);
+    const mixPass = new ShaderPass(new THREE.ShaderMaterial({
+      uniforms: { baseTexture: { value: null }, bloomTexture: { value: bloomComposer.renderTarget2.texture } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      // the canvas is transparent, so a halo over empty pixels must also raise alpha (premultiplied)
+      fragmentShader: 'uniform sampler2D baseTexture; uniform sampler2D bloomTexture; varying vec2 vUv; void main(){ vec4 b = texture2D(baseTexture, vUv); vec3 g = max(texture2D(bloomTexture, vUv).rgb, 0.0); gl_FragColor = vec4(b.rgb + g, max(b.a, min(1.0, max(g.r, max(g.g, g.b))))); }',
+    }), 'baseTexture');
+    const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: small ? 2 : 4 });
+    composer = new EffectComposer(renderer, rt);
+    composer.addPass(new RenderPass(null, null));
+    composer.addPass(mixPass);
+    composer.addPass(new OutputPass());
+  }
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
+  if (composer) { [composer, bloomComposer].forEach((c) => { c.passes[0].scene = scene; c.passes[0].camera = camera; }); }
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = LAB ? 1 : 0.7;
@@ -247,6 +301,7 @@ export async function createWorkshop(container, opts = {}) {
   flashSprite.scale.setScalar(1.6);
   flashSprite.visible = false;
   scene.add(flashSprite);
+  if (BLOOM_ON) { boltMat.color.multiplyScalar(2); flashSprite.material.color.setScalar(2); } // a little HDR, so the strike blooms hard
   const _d = new THREE.Vector3();
   const SKY = new THREE.Vector3(0.2, 3.2, -0.2);
   function jag(line, a, b, amp) {
@@ -301,7 +356,7 @@ export async function createWorkshop(container, opts = {}) {
   // ---------- characters: all three are built now and only shown or hidden afterwards ----------
   const bot = new THREE.Group();
   scene.add(bot);
-  const shared = { uMain: { value: new THREE.Color('#ffffff') }, uMix: { value: 0 }, uEye: { value: new THREE.Color(EYE_COLORS[0]) }, uGlow: { value: T.sleepGlow } };
+  const shared = { uMain: { value: new THREE.Color('#ffffff') }, uMix: { value: 0 }, uHMain: { value: new THREE.Color('#ffffff') }, uHMix: { value: 0 }, uEye: { value: new THREE.Color(EYE_COLORS[0]) }, uGlow: { value: T.sleepGlow } };
   const envGold = (() => {
     const s = new THREE.Scene();
     s.background = new THREE.Color(0x1a0d02);
@@ -323,9 +378,9 @@ export async function createWorkshop(container, opts = {}) {
       m.iridescence = F.irid ? 1 : 0; m.iridescenceIOR = 1.6; m.iridescenceThicknessRange = [180, 760];
       const own = !!F.main;
       const u = {
-        uMain: own ? { value: new THREE.Color(F.main) } : shared.uMain,
-        uMix: own ? { value: F.mix } : shared.uMix,
-        uEye: shared.uEye, uGlow: shared.uGlow,
+        uMain: own ? { value: new THREE.Color(F.main) } : eyes ? shared.uHMain : shared.uMain, // `eyes` marks the head slot: it has its own (default off) palette tint
+        uMix: own ? { value: F.mix } : eyes ? shared.uHMix : shared.uMix,
+        uEye: shared.uEye, uGlow: shared.uGlow, uBloomGain: GAIN, uEmitOnly: EMIT,
         uBodyGlow: { value: F.glow }, uDim: { value: F.dim },
         uBoxMin: bmin, uBoxMax: bmax, uUseEye: useEye, uMode: modeU,
       };
@@ -335,7 +390,7 @@ export async function createWorkshop(container, opts = {}) {
           .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
           .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nuniform vec3 uMain, uEye, uBoxMin, uBoxMax;\nuniform float uMix, uGlow, uUseEye, uMode, uBodyGlow, uDim;')
+          .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nuniform vec3 uMain, uEye, uBoxMin, uBoxMax;\nuniform float uMix, uGlow, uUseEye, uMode, uBodyGlow, uDim, uBloomGain, uEmitOnly;')
           .replace('#include <map_fragment>', `#include <map_fragment>
           vec3 nP = (vObjPos - uBoxMin) / max(uBoxMax - uBoxMin, vec3(1e-4));
           float region = smoothstep(0.5, 0.62, nP.z) * smoothstep(0.25, 0.4, nP.y) * (1.0 - smoothstep(0.78, 0.92, nP.y));
@@ -343,7 +398,8 @@ export async function createWorkshop(container, opts = {}) {
           float eyeMask = region * (1.0 - uMode) * smoothstep(0.9, 0.96, lum) * uUseEye;
           diffuseColor.rgb = mix(diffuseColor.rgb, uMain * (0.3 + 1.1 * lum), uMix * (1.0 - eyeMask));
           diffuseColor.rgb *= 1.0 - uDim * (1.0 - eyeMask);`)
-          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);\ntotalEmissiveRadiance += uEye * (eyeMask * uGlow * 0.7 + rimF * uMode * uUseEye * uGlow * 0.35 + diffuseColor.rgb * uBodyGlow * (1.0 - eyeMask));');
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);\ntotalEmissiveRadiance += uEye * (uBloomGain * (eyeMask * uGlow * 0.7 + rimF * uMode * uUseEye * uGlow * 0.35) + diffuseColor.rgb * uBodyGlow * (1.0 - eyeMask));')
+          .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, totalEmissiveRadiance, uEmitOnly);\n#include <opaque_fragment>');
       };
       m.customProgramCacheKey = () => 'bol-tint';
       return m;
@@ -363,14 +419,22 @@ export async function createWorkshop(container, opts = {}) {
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const AM = {
     leaf: std({ color: 0x3fbf6e, roughness: 0.5 }),
-    gold: std({ color: 0xf2c230, roughness: 0.3, metalness: 0.85 }),
     pink: std({ color: 0xff7eb6, roughness: 0.45 }),
-    cape: std({ color: 0x7b4fe0, roughness: 0.6, side: THREE.DoubleSide }),
-    bucket: std({ color: 0xff7a1a, roughness: 0.5 }),
-    ink: std({ color: 0x1e1630, roughness: 0.5 }),
     white: std({ color: 0xffffff, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.12 }),
-    candy: [0xff7eb6, 0xf2c230, 0x3fbf6e].map((c) => std({ color: c, emissive: c, emissiveIntensity: 0.7, roughness: 0.4 })),
   };
+
+  // Every other standard material (props, GLB accessories) gets the same emissive gain as the bot shader, so bloom sees it.
+  function hookGain(m) {
+    if (!m || !m.isMeshStandardMaterial || m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return;
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uBloomGain = GAIN; sh.uniforms.uEmitOnly = EMIT;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uBloomGain, uEmitOnly;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= uBloomGain;')
+        .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, totalEmissiveRadiance, uEmitOnly);\n#include <opaque_fragment>');
+    };
+    m.customProgramCacheKey = () => 'bol-gain';
+  }
 
   const rigs = [];
   const V3 = () => new THREE.Vector3();
@@ -430,7 +494,7 @@ export async function createWorkshop(container, opts = {}) {
     const mesh = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; return m; };
     const holder = (slot) => { const g = new THREE.Group(); g.visible = false; rig.slots[slot].wrap.add(g); return g; };
     const obj = (slot, g) => ({ g, slot });
-    const acc = [null, null, null];
+    const acc = ACCESSORIES[kd.kind].map(() => null);
     const k = kd.kind;
     if (k === 'pumpkin') {
       // leaf crown: six leaves in a ring around the top, merged into one draw call
@@ -450,17 +514,6 @@ export async function createWorkshop(container, opts = {}) {
       g.add(mesh(mergeGeometries(parts), AM.leaf));
       parts.forEach((p) => p.dispose());
       acc[1] = obj('head', g);
-      // candy bucket held at the hand, candies and a warm glow on top
-      const b = holder('body'), s = bs.y, h = kd.sock.handR;
-      b.position.set(h.x + s * 0.03, h.y - s * 0.1, h.z + s * 0.06);
-      b.add(mesh(new THREE.CylinderGeometry(s * 0.11, s * 0.08, s * 0.17, 18), AM.bucket));
-      const rimM = mesh(new THREE.TorusGeometry(s * 0.11, s * 0.009, 6, 24), AM.ink, 0, s * 0.085, 0); rimM.rotation.x = Math.PI / 2; b.add(rimM);
-      const hd = mesh(new THREE.TorusGeometry(s * 0.11, s * 0.007, 6, 20, Math.PI), AM.ink, 0, s * 0.085, 0); b.add(hd);
-      [[-0.04, 0.1, 0.02], [0.03, 0.105, -0.03], [0.05, 0.1, 0.04], [-0.02, 0.11, -0.04]].forEach(([x, y, z], i) => b.add(mesh(new THREE.SphereGeometry(s * 0.032, 10, 8), AM.candy[i % 3], x * s, y * s, z * s)));
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffa040, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-      glow.scale.setScalar(s * 0.6); glow.position.y = s * 0.12; glow.raycast = () => {};
-      b.add(glow);
-      acc[2] = obj('body', b);
     } else if (k === 'ghost') {
       // bow
       const g = holder('head'), w = hs.x;
@@ -471,28 +524,7 @@ export async function createWorkshop(container, opts = {}) {
       g.add(mesh(mergeGeometries([wingR, wingL]), AM.pink), mesh(new THREE.SphereGeometry(w * 0.04, 12, 10), AM.pink));
       wingR.dispose(); wingL.dispose();
       acc[1] = obj('head', g);
-      // tiny crown
-      const c = holder('head');
-      c.position.set(hc.x, top - hs.y * 0.01, hc.z); c.rotation.x = -0.1;
-      const parts = [new THREE.CylinderGeometry(w * 0.14, w * 0.14, hs.y * 0.045, 20, 1, true)];
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        const cone = new THREE.ConeGeometry(w * 0.03, hs.y * 0.08, 8);
-        cone.translate(Math.sin(a) * w * 0.14, hs.y * 0.06, Math.cos(a) * w * 0.14);
-        parts.push(cone);
-      }
-      const crownMat = AM.gold.clone(); crownMat.side = THREE.DoubleSide;
-      c.add(mesh(mergeGeometries(parts), crownMat));
-      parts.forEach((p) => p.dispose());
-      acc[2] = obj('head', c);
     } else {
-      // cape: a partial cylinder behind the body, a clasp at the neck
-      const g = holder('body');
-      const wide = Math.max(bs.x, bs.z);
-      const rT = wide * 0.42, rB = wide * 0.62, h = bs.y * 0.9;
-      g.add(mesh(new THREE.CylinderGeometry(rT, rB, h, 22, 1, true, Math.PI * 0.38, Math.PI * 1.24), AM.cape, bc.x, bb.max.y - h / 2 - bs.y * 0.02, bc.z - bs.z * 0.02));
-      g.add(mesh(new THREE.SphereGeometry(wide * 0.04, 10, 8), AM.gold, bc.x, bb.max.y - bs.y * 0.08, bc.z + rT * 0.95));
-      acc[1] = obj('body', g);
       // fang glint: two small fangs at the mouth and a twinkle
       const f = holder('head');
       const my = hb.min.y + hs.y * 0.3, mz = hb.max.z - hs.z * 0.12;
@@ -503,6 +535,35 @@ export async function createWorkshop(container, opts = {}) {
       rig.glint = star; rig.glintBase = hs.x * 0.14;
       acc[2] = obj('head', f);
     }
+    // GLB accessories: normalised to max dimension 1, origin at the attach point, extras { slot, scale }.
+    // Size = bot height * SLOT_FRAC[slot] * extras.scale. A missing file leaves acc[i] null, and the option is hidden.
+    const botH = Math.max(0.05, Math.max(bb.max.y, hb.max.y) - Math.min(bb.min.y, hb.min.y));
+    ACCESSORIES[k].forEach((id, i) => {
+      if (i === 0 || PROCEDURAL.has(id) || !accs[id]) return;
+      const gl = accs[id];
+      let meta = null;
+      gl.scene.traverse((o) => { if (!meta && o.userData && o.userData.slot) meta = o.userData; });
+      const slotName = meta && SLOT_FRAC[meta.slot] ? meta.slot : ACC_SLOT[id] || 'head_top';
+      const mul = meta && Number(meta.scale) > 0 ? Number(meta.scale) : 1;
+      const at = V3();
+      if (slotName === 'back') {
+        if (kd.sock.back) at.copy(kd.sock.back); else at.set(bc.x, bb.min.y + bs.y * 0.62, bb.min.z + bs.z * 0.12);
+      } else if (slotName === 'hand') {
+        at.copy(kd.sock.handR);
+      } else if (kd.sock.hat) at.copy(kd.sock.hat);
+      else at.set(hc.x, top - hs.y * (HAT_SINK[k] ?? 0.05), hc.z);
+      const g = holder(slotName === 'head_top' ? 'head' : 'body');
+      g.position.copy(at);
+      const model = gl.scene.clone(true);
+      model.scale.setScalar(botH * SLOT_FRAC[slotName] * mul);
+      model.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = true; o.receiveShadow = true;
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(hookGain);
+      });
+      g.add(model);
+      acc[i] = obj(slotName === 'head_top' ? 'head' : 'body', g);
+    });
     rig.acc = acc;
   }
 
@@ -647,6 +708,9 @@ export async function createWorkshop(container, opts = {}) {
       const p = PALETTES[KINDS[r.kind]][r.palette];
       shared.uMain.value.set(p.hex);
       shared.uMix.value = p.orig ? 0 : 0.85;
+      // head: untouched unless the palette asks for a gentle tint of its own
+      shared.uHMain.value.set(p.head ? p.head.hex : p.hex);
+      shared.uHMix.value = p.head && !p.orig ? (p.head.mix ?? 0.3) : 0;
     }
     if (kindCh || prev.eye !== r.eye) {
       shared.uEye.value.set(EYE_COLORS[eyeColorOf(r.eye)]);
@@ -691,6 +755,7 @@ export async function createWorkshop(container, opts = {}) {
     const mobile = narrow || matchMedia('(max-width: 900px)').matches;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
     renderer.setSize(W, H, false);
+    if (composer) { [composer, bloomComposer].forEach((c) => { c.setPixelRatio(renderer.getPixelRatio()); c.setSize(W, H); }); }
     camera.fov = narrow ? 34 : 28;
     camera.aspect = aspect;
     LY.aspect = aspect;
@@ -1199,7 +1264,7 @@ export async function createWorkshop(container, opts = {}) {
     } else if (camDirty) placeCamera();
 
     if (W > 1 && H > 1) {
-      renderer.render(scene, camera);
+      if (composer) renderBloomed(dt); else renderer.render(scene, camera);
       updateLabels();
       perfFrames++;
     }
@@ -1212,7 +1277,50 @@ export async function createWorkshop(container, opts = {}) {
   }
 
   // ---------- first frame: build everything the loop will ever need, then compile it behind the intro ----------
+  // ---------- selective bloom: lists are built once, the loop only swaps references (no traversal, no allocation) ----------
+  const BLACK = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  const dark = [], hide = [], botMeshes = [];
+  let darkSave = [], hideSave = [], botSave = [];
+  function setupBloom() {
+    if (!composer) return;
+    const on = (o) => o.layers.enable(BLOOM_LAYER);
+    rigs.forEach((r) => {
+      r.meshes.forEach((o) => { on(o); botMeshes.push(o); }); // eyes and glow finishes live in the bot shader
+      r.orbs.forEach((o) => on(o.m));
+      if (r.glint) on(r.glint);
+    });
+    [seam, flashSprite, ...bolts].forEach(on);
+    scene.traverse((o) => { // anything else with an emissive colour: rivet and ring lights, coil balls, lantern glass, trims
+      if (!o.isMesh || o.layers.isEnabled(BLOOM_LAYER)) return;
+      if ((Array.isArray(o.material) ? o.material : [o.material]).some((m) => m.isMeshStandardMaterial && (m.emissive.getHex() !== 0 || m.emissiveMap))) on(o);
+    });
+    scene.traverse((o) => {
+      if (o === scene || o.isLight || o.layers.isEnabled(BLOOM_LAYER)) return;
+      if (o.isMesh) {
+        if ((Array.isArray(o.material) ? o.material : [o.material]).some((m) => m.transparent)) hide.push(o); // blob, lever hit sphere: not occluders
+        else dark.push(o);
+      } else if (o.isSprite || o.isLine || o.isPoints) hide.push(o);
+    });
+    darkSave = new Array(dark.length); hideSave = new Array(hide.length); botSave = new Array(botMeshes.length);
+  }
+  function renderBloomed(dt) {
+    const sm = renderer.shadowMap;
+    for (let i = 0; i < dark.length; i++) { darkSave[i] = dark[i].material; dark[i].material = BLACK; }
+    for (let i = 0; i < hide.length; i++) { hideSave[i] = hide[i].visible; hide[i].visible = false; }
+    if (ghostOn) for (let i = 0; i < botMeshes.length; i++) { botSave[i] = botMeshes[i].material; botMeshes[i].material = BLACK; }
+    EMIT.value = 1; sm.autoUpdate = false; // shadows only matter in the normal pass
+    try { bloomComposer.render(dt); } finally {
+      EMIT.value = 0; sm.autoUpdate = true;
+      for (let i = 0; i < dark.length; i++) dark[i].material = darkSave[i];
+      for (let i = 0; i < hide.length; i++) hide[i].visible = hideSave[i];
+      if (ghostOn) for (let i = 0; i < botMeshes.length; i++) botMeshes[i].material = botSave[i];
+    }
+    composer.render(dt);
+  }
+
   function warm() {
+    scene.traverse((o) => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(hookGain); });
+    setupBloom();
     const saved = [];
     scene.traverse((o) => {
       if (o === scene) return;
@@ -1222,7 +1330,8 @@ export async function createWorkshop(container, opts = {}) {
     });
     props.forEach((p) => p.traverse((o) => { if (embed) o.visible = false; }));
     rigs.forEach((r) => r.orbs.forEach((o) => { o.m.visible = true; }));
-    const run = () => renderer.render(scene, camera);
+    // direct render (snapshots) and composer render (screen) use different program variants: compile both now
+    const run = () => { renderer.render(scene, camera); if (composer) renderBloomed(0); };
     // finishes
     for (let f = 0; f < FIN.length; f++) { rigs.forEach((r) => r.meshes.forEach((o) => { o.material = o.userData.byFinish[f]; })); run(); }
     // Ghost Vision
@@ -1233,7 +1342,7 @@ export async function createWorkshop(container, opts = {}) {
   }
 
   layout();
-  if (W < 2) { W = Math.max(2, container.clientWidth || 800); H = Math.max(2, container.clientHeight || 600); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); }
+  if (W < 2) { W = Math.max(2, container.clientWidth || 800); H = Math.max(2, container.clientHeight || 600); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); composer?.setSize(W, H); }
   rigs.forEach((r) => { r.group.visible = false; });
   switchRig(0, false);
   warm();
@@ -1254,7 +1363,7 @@ export async function createWorkshop(container, opts = {}) {
     perfEl?.remove();
     rigs.forEach((r) => { r.meshes.forEach((o) => o.userData.byFinish.flat(2).forEach((m) => m.dispose())); });
     ghostMat.dispose(); orbGeo.dispose();
-    renderer.dispose(); pmrem.dispose(); cv.remove();
+    renderer.dispose(); composer?.dispose(); bloomComposer?.dispose(); BLACK.dispose(); pmrem.dispose(); cv.remove();
   }
 
   // Renders one kind alone into a square transparent canvas, using the live renderer so tone mapping and colours match the screen.
@@ -1274,11 +1383,13 @@ export async function createWorkshop(container, opts = {}) {
     cam.position.set(0, rig.fit.cy + dist * 0.05, dist + bot.position.z);
     cam.lookAt(0, rig.fit.cy, bot.position.z);
     try {
+      GAIN.value = 1; // snapshots are drawn without bloom, so no emissive boost
       renderer.setPixelRatio(1);
       renderer.setSize(size, size, false);
       renderer.render(scene, cam);
       out.getContext('2d').drawImage(renderer.domElement, 0, 0, size, size);
     } finally {
+      GAIN.value = BLOOM_ON ? BLOOM.gain : 1;
       hidden.forEach((o, i) => { o.visible = was[i]; });
       rigs.forEach((r, i) => { r.group.visible = wasR[i]; });
       head.rotation.copy(_neutral.head); bot.scale.y = _neutral.sy; bot.position.y = _neutral.y;
@@ -1291,6 +1402,8 @@ export async function createWorkshop(container, opts = {}) {
 
   return {
     events,
+    // true when the option exists: 0 is always there, the rest need their model (GLB) to have loaded
+    hasAccessory(kind, idx) { const r = rigs[typeof kind === 'string' ? KINDS.indexOf(kind) : kind]; return idx === 0 || !!(r && r.acc[idx]); },
     setRecipe,
     powerOn,
     isAwake: () => awake,

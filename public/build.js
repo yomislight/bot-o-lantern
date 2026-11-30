@@ -1,8 +1,8 @@
 // Bot-o-Lantern lab UI. Step 1: pick a character. Step 2: DIY inside it. Step 3: lever, wake, claim.
 // Scene logic lives in workshop.js. Option changes here only write uniforms and swap material references there.
-import { t, applyLang, getLang } from './i18n.js?v=10';
-import { createWorkshop } from './workshop.js?v=7';
-import { KINDS, STAGE, ACCESSORIES, PALETTES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye } from './bots.js?v=3';
+import { t, applyLang, getLang } from './i18n.js?v=11';
+import { createWorkshop } from './workshop.js?v=9';
+import { KINDS, STAGE, ACCESSORIES, PALETTES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye } from './bots.js?v=4';
 import { savePng, copyText, drawCover, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=2';
 
 const $ = (s) => document.querySelector(s);
@@ -31,6 +31,7 @@ document.body.classList.toggle('share', SHARE);
 
 let recipe = { ...initial.recipe };
 let ws = null, step = SHARE ? 3 : 1, serial = SHARE ? initial.serial : null, fixedSerial = SHARE ? initial.serial : null;
+const accOk = (k, i) => !ws || ws.hasAccessory(k, i); // accessory GLB present? (options without a model are hidden)
 let powering = false, claimed = null, activeCat = 'palette', dissected = false, ghost = false, soundOn = false;
 const history = []; // recipes before each change, newest last (Undo)
 
@@ -113,7 +114,7 @@ function fillPanel(cat, panel) {
     [3, 4].forEach((i) => items.push(chip({ field: 'finish', v: i, label: 'fin.' + i, locked: true })));
     panel.append(group(null, items));
   } else if (cat === 'acc') {
-    panel.append(group(null, ACCESSORIES[kind].map((a, i) => chip({ field: 'accessory', v: i, label: i ? `acc.${kind}.${i}` : 'acc.none' }))));
+    panel.append(group(null, ACCESSORIES[kind].map((a, i) => (accOk(recipe.kind, i) ? chip({ field: 'accessory', v: i, label: i ? `acc.${kind}.${i}` : 'acc.none' }) : null)).filter(Boolean)));
   } else if (cat === 'mood') {
     panel.append(group(null, [0, 1, 2, 3, 4].map((i) => chip({ field: 'mood', v: i, label: 'mood.' + i }))));
   } else {
@@ -189,13 +190,13 @@ function undo() {
 }
 function surpriseMe() {
   if (!ws || step !== 2) return;
-  if (commit(surprise(recipe, Math.random))) { ws.pulse(); announce(t('lab.shuffled')); }
+  if (commit(surprise(recipe, Math.random, accOk))) { ws.pulse(); announce(t('lab.shuffled')); }
 }
 function arrow(dir) {
   if (activeCat === 'dissect') { setGhost(dir > 0); return; }
   const field = { palette: 'palette', eyes: 'eye', finish: 'finish', acc: 'accessory', mood: 'mood' }[activeCat];
   sfx.click();
-  commit(cycleField(recipe, field, dir));
+  commit(cycleField(recipe, field, dir, accOk));
 }
 
 // ---------- status ----------

@@ -39,7 +39,26 @@ for f in bm.faces:
 groups = {}
 for f in bm.faces:
     groups.setdefault(find(f.verts[0].index), []).append(f)
-small = [f for g in groups.values() if len(g) < 0.02 * len(bm.faces) for f in g]
+def island_bbox(faces):
+    vs = [v.co for f in faces for v in f.verts]
+    return bbox(vs)
+
+# Keep the largest island always. Drop an island only if it is tiny (<2% of faces)
+# AND its centre lies far from the main cluster, so separate frame bars survive.
+main = max(groups.values(), key=len)
+main_mn, main_mx = island_bbox(main)
+main_c = (main_mn + main_mx) / 2
+main_d = max(main_mx - main_mn)
+total = len(bm.faces)
+small = []
+for g in groups.values():
+    if g is main or len(g) >= 0.02 * total:
+        continue
+    mn, mx = island_bbox(g)
+    if ((mn + mx) / 2 - main_c).length > 0.6 * main_d:
+        small.extend(g)
+if len(small) >= total:  # guard: never remove everything
+    small = []
 bmesh.ops.delete(bm, geom=small, context='FACES')
 bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
 bm.to_mesh(me); bm.free()

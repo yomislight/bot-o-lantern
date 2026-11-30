@@ -4,7 +4,7 @@
 //   palette    0..5, index into PALETTES[kind] (0 keeps the original texture)
 //   eye        0..17 = glow colour (0..5) * 3 + intensity level (0..2)
 //   finish     0 jelly gloss, 1 vinyl matte, 2 glow in the dark, 3 gold, 4 holo (3 and 4 are legendary)
-//   accessory  0 none, 1..2 = the kind's own props (ACCESSORIES)
+//   accessory  0 none, 1..3 = the kind's own props (ACCESSORIES)
 //   mood       0 idle, 1 happy, 2 thinking, 3 sleepy, 4 startled
 
 export const KINDS = ['pumpkin', 'ghost', 'bat'];
@@ -18,12 +18,13 @@ export const FIELDS = [
   ['palette', 6, 3],
   ['eye', 18, 5],
   ['finish', 5, 3], // 3 and 4 only come from a summon or a serial, never from the build UI
-  ['accessory', 3, 2],
+  ['accessory', 4, 2],
   ['mood', 5, 3],
 ];
 
 // Curated palettes per kind. Index 0 keeps the original texture (hex is only the swatch colour).
-// The rest tint the head and body in the shader and keep the texture detail.
+// A palette tints the body and arms only (shader tint, texture detail kept). Optional `head: { hex, mix }` adds a gentle
+// head tint (mix 0..1, default 0.3); without it the head keeps its original colours.
 export const PALETTES = {
   pumpkin: [
     { hex: '#F28A2E', orig: true }, { hex: '#FFB48A' }, { hex: '#E0568F' },
@@ -50,11 +51,13 @@ export const FINISHES = ['jelly', 'vinyl', 'glow', 'gold', 'holo'];
 export const PICKABLE_FINISHES = 3; // the build UI offers 0..2 only
 export const FIRST_LEGENDARY = 3;
 
-// Procedural props per kind. Index = recipe.accessory.
+// Procedural props per kind. Index = recipe.accessory. Ids in PROCEDURAL are built in code; every other id is a GLB
+// at public/models/acc/<id>.glb (workshop.js hides the option when the file is missing). Keep index 1..2 stable for old codes.
+export const PROCEDURAL = new Set(['leaf', 'bow', 'fang']);
 export const ACCESSORIES = {
-  pumpkin: ['none', 'leaf', 'bucket'],
-  ghost: ['none', 'bow', 'crown'],
-  bat: ['none', 'cape', 'fang'],
+  pumpkin: ['none', 'leaf', 'bucket', 'hat_witch'],
+  ghost: ['none', 'bow', 'lantern', 'hat_witch'],
+  bat: ['none', 'wings_bat', 'fang', 'bucket'],
 };
 
 export const MOODS = ['idle', 'happy', 'thinking', 'sleepy', 'startled'];
@@ -156,7 +159,7 @@ export function traits(serial) {
   const eye = pick(18);
   const f = rnd();
   const finish = f < FINISH_CUTS[0] ? 0 : f < FINISH_CUTS[1] ? 1 : f < FINISH_CUTS[2] ? 2 : f < FINISH_CUTS[3] ? 3 : 4;
-  const accessory = pick(3);
+  const accessory = pick(4);
   const mood = pick(5);
   return { kind, palette, eye, finish, accessory, mood };
 }
@@ -176,13 +179,18 @@ export function tierOf(recipe) {
 // ---------- lab helpers (pure, so the keyboard and Surprise me behaviour is testable) ----------
 // Next or previous option of one field. Kind is never cycled here (it is chosen in step 1).
 // Eyes cycle the glow colour and keep the intensity. Finish cycles the three pickable finishes only.
-export function cycleField(recipe, field, dir = 1) {
+// `ok(kindIndex, accessoryIndex)` is optional: workshop.js says which accessory GLBs actually loaded.
+export function cycleField(recipe, field, dir = 1, ok) {
   const r = sanitize(recipe);
   const d = dir < 0 ? -1 : 1;
   const wrap = (v, n) => (((v + d) % n) + n) % n;
   if (field === 'eye') r.eye = makeEye(wrap(eyeColorOf(r.eye), EYE_COLORS.length), eyeLevelOf(r.eye));
   else if (field === 'finish') r.finish = r.finish >= PICKABLE_FINISHES ? (d > 0 ? 0 : PICKABLE_FINISHES - 1) : wrap(r.finish, PICKABLE_FINISHES);
-  else if (field === 'palette' || field === 'accessory' || field === 'mood') {
+  else if (field === 'accessory') {
+    const n = FIELDS.find(([k]) => k === 'accessory')[1];
+    let v = r.accessory;
+    for (let i = 0; i < n; i++) { v = wrap(v, n); if (!ok || v === 0 || ok(r.kind, v)) { r.accessory = v; break; } }
+  } else if (field === 'palette' || field === 'mood') {
     const n = FIELDS.find(([k]) => k === field)[1];
     r[field] = wrap(r[field], n);
   }
@@ -190,10 +198,11 @@ export function cycleField(recipe, field, dir = 1) {
 }
 
 // Randomises palette, eye, finish (never legendary) and accessory; keeps kind and mood. Always differs from the input.
-export function surprise(recipe, rnd) {
+export function surprise(recipe, rnd, ok) {
   const r = sanitize(recipe);
   const pick = (n) => Math.min(n - 1, Math.floor(rnd() * n));
-  const out = { ...r, palette: pick(6), eye: pick(18), finish: pick(PICKABLE_FINISHES), accessory: pick(3) };
+  const accs = [0, 1, 2, 3].filter((i) => !ok || i === 0 || ok(r.kind, i));
+  const out = { ...r, palette: pick(6), eye: pick(18), finish: pick(PICKABLE_FINISHES), accessory: accs[pick(accs.length)] };
   if (FIELDS.every(([k]) => out[k] === r[k])) out.palette = (out.palette + 1) % 6;
   return out;
 }

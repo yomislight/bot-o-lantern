@@ -150,9 +150,9 @@ const BOL = [
   ['fin.3', '黃金', 'Gold'], ['fin.4', '全像', 'Holo'],
   ['fin.locked', '只能隨機召喚', 'Random summon only'],
   ['acc.none', '無', 'None'],
-  ['acc.pumpkin.1', '葉子王冠', 'Leaf crown'], ['acc.pumpkin.2', '發光糖果桶', 'Candy bucket'],
-  ['acc.ghost.1', '蝴蝶結', 'Bow'], ['acc.ghost.2', '迷你王冠', 'Tiny crown'],
-  ['acc.bat.1', '披風', 'Cape'], ['acc.bat.2', '尖牙閃光', 'Fang glint'],
+  ['acc.pumpkin.1', '葉子王冠', 'Leaf crown'], ['acc.pumpkin.2', '發光糖果桶', 'Candy bucket'], ['acc.pumpkin.3', '女巫帽', 'Witch hat'],
+  ['acc.ghost.1', '蝴蝶結', 'Bow'], ['acc.ghost.2', '提燈', 'Lantern'], ['acc.ghost.3', '女巫帽', 'Witch hat'],
+  ['acc.bat.1', '蝙蝠翅膀', 'Bat wings'], ['acc.bat.2', '尖牙閃光', 'Fang glint'], ['acc.bat.3', '糖果桶', 'Candy bucket'],
   ['mood.0', '平靜', 'Idle'], ['mood.1', '開心', 'Happy'], ['mood.2', '思考', 'Thinking'],
   ['mood.3', '睏倦', 'Sleepy'], ['mood.4', '嚇一跳', 'Startled'],
   ['tool.undo', '復原', 'Undo'], ['tool.surprise', '給我驚喜', 'Surprise me'],
@@ -265,10 +265,13 @@ const BOL = [
   ['dx.spec.arms.holo', '全像手臂：揮手時會換顏色', 'Holo arms: change colour when waved'],
   ['dx.spec.acc.pumpkin.1', '葉子王冠：六片葉子，零個王國', 'Leaf crown: six leaves, zero kingdoms'],
   ['dx.spec.acc.pumpkin.2', '糖果桶：裝滿糖，電量也滿', 'Candy bucket: full of sweets, fully charged'],
+  ['dx.spec.acc.pumpkin.3', '女巫帽：尖度經過考證，大小剛好', 'Witch hat: point verified, brim approved'],
   ['dx.spec.acc.ghost.1', '蝴蝶結：打得很好，沒有人知道誰打的', 'Bow: tied perfectly, by nobody in particular'],
-  ['dx.spec.acc.ghost.2', '迷你王冠：統治範圍約一條走廊', 'Tiny crown: rules over roughly one hallway'],
-  ['dx.spec.acc.bat.1', '披風：出場效果加 20%', 'Cape: entrances improved by 20%'],
+  ['dx.spec.acc.ghost.2', '提燈：照亮前方一公尺，後面不保證', 'Lantern: lights one metre ahead, behind is unguaranteed'],
+  ['dx.spec.acc.ghost.3', '女巫帽：尖度經過考證，大小剛好', 'Witch hat: point verified, brim approved'],
+  ['dx.spec.acc.bat.1', '蝙蝠翅膀：出場效果加 20%', 'Bat wings: entrances improved by 20%'],
   ['dx.spec.acc.bat.2', '尖牙閃光：只在需要時才閃', 'Fang glint: sparkles strictly on cue'],
+  ['dx.spec.acc.bat.3', '糖果桶：裝滿糖，電量也滿', 'Candy bucket: full of sweets, fully charged'],
 ];
 for (const [k, zh, en] of BOL) { STR.zh[k] = zh; STR.en[k] = en; }
 

@@ -12,7 +12,7 @@ People who publish AI bots (bot marketplaces, chat-app bots, support bots), indi
 
 ## Flow (every spooky element is a step)
 
-1. **Assembly table**: pick head, body, held item, colours. Parts attach with a stitch animation.
+1. **Assembly table**: pick a whole character (pumpkin, ghost, bat), then DIY inside it: palette (body and arms), eye glow, finish, accessory, mood. Parts attach with a stitch animation.
 2. **Power on**: pull the lever, lightning strikes, the bot wakes (eyes light, look at the cursor). This is the Generate action. Two modes: Build (your recipe) and Random summon (rolls a serial, special reveal for legendary).
 3. **Claim**: the bot steps out with serial, name, tagline, tier, traits and downloads.
 
@@ -22,7 +22,7 @@ Traits with tiers (common / rare / legendary). Legendary = shader finishes: gold
 
 ## Scope
 
-- MVP: part library from image-to-3D bots (pumpkin, ghost, bat) split by `tools/asset-pipeline/split_bot.py` into head / body / arms / legs with sockets; heads, bodies, held items swappable across kinds; main and eye-glow colours recoloured in the browser; optional witch hat. Claim outputs: transparent PNG avatar (512, 1024), landscape cover card, share link (serial or build code), one-line iframe embed of `embed.html`.
+- MVP: part library from image-to-3D bots (pumpkin, ghost, bat) split by `tools/asset-pipeline/split_bot.py` into head / body / arms with sockets; recipe `{kind, palette, eye, finish, accessory, mood}` (no cross-kind parts); palette tints body and arms, eye glow and finish are shader uniforms; accessories are procedural or GLBs in `public/models/acc/`. Claim outputs: transparent PNG avatar (512, 1024), landscape cover card, share link (serial or build code), one-line iframe embed of `embed.html`.
 - Stretch, in order: persona prompt (Workers AI, local fallback), wake-up clip (WebM), GLB download + phone AR, D1 gallery wall with tier filter.
 - Carried over: Ghost Vision, lighting presets, reduced motion, i18n zh/en.
 - Roadmap (README only): Halloween is the first costume pack.
@@ -57,4 +57,5 @@ No GLB upload, accounts, payments or trading. No free-text sent to AI in the MVP
 
 1. **No cross-character mixing.** Pumpkin, ghost and bat are each whole. Customisation happens inside a character: palette, eye glow, finish (jelly gloss, vinyl matte, glow), accessories, mood. Head, body and item no longer cross kinds in any UI copy.
 2. **Two moods.** Landing (`index.html`) stays dark and dramatic (approved). The build lab (`build.html`) becomes a bright "pastel specimen lab" (next run).
+4. **Approach A (2026-11-30 night):** keep the bright pastel lab with three whole characters (pumpkin, ghost, bat) and in-character DIY. The "one base bot + helmets" kit (`public/models/kit`, `tools/asset-pipeline/prep_kit.py`) is parked and must not be wired.
 3. **English first.** Default language is `en` everywhere unless the visitor saved `zh` (saved preference and `?lang=` win). English copy is the source of truth.

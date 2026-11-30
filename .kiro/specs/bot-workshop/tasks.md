@@ -95,4 +95,12 @@ Recipe is now `{kind, palette, eye, finish, accessory, mood}` (kind 0..2, palett
 - [x] 1e-6. `tests/props.test.mjs` rewritten for the new recipe: round trip, determinism, rarity mix over all 10 000 serials, `cycleField`, `surprise`, check code, i18n parity and option copy coverage. `sonnet`
 - [ ] 1e-7. Run `cd tests && npm i && npm test` and fix whatever fails. `sonnet`
 - [ ] 1e-8. Browser pass with `?perf=1` on `build.html` and `index.html`: about 60 fps on a laptop; `programs +0 since load` after clicking every option, kind and finish; draw calls; accessory placement per kind (positions are derived from part bounding boxes and the sockets, so tune the factors in `buildAccessories`); palette tint and finish looks on the bright stage; thumbnails; dissect cards; 375 px layout; reduced motion; lever feel. `sonnet`
-- [ ] 1e-9. Add `.kiro/steering/product.md` and `codebase.md` notes for the new recipe and the lab (not done in this run). `haiku`
+- [x] 1e-9. Steering recipe text: `product.md` flow and MVP lines now describe the whole-character recipe `{kind, palette, eye, finish, accessory, mood}` (done 2026-11-30 night). `codebase.md` still maps the legacy BT-4 engine (`robot.js`); a Bot-o-Lantern section for `workshop.js` is still to write. `haiku`
+
+## Phase 1f: approach A, palette, bloom, GLB accessories (2026-11-30 night, authored without a shell, nothing run)
+
+Owner decision: approach A. Keep the bright pastel lab with three whole characters and in-character DIY. The "one base bot + helmets" kit (`public/models/kit`, `tools/asset-pipeline/prep_kit.py`) is parked and must not be wired.
+- [x] 1f-1. Palettes tint `part_body` and arms only; optional `head: {hex, mix}` per palette (default none). Accessory GLBs are never tinted. `sonnet`
+- [x] 1f-2. Selective-style bloom: `EffectComposer` + `UnrealBloomPass` + `OutputPass` (strength 0.6, radius 0.4, high threshold, emissive gain so only glowing parts pass it); half-res bloom on mobile; off with `?perf=lite`; composer compiled in the load warm-up. `sonnet`
+- [x] 1f-3. GLB accessories from `public/models/acc/<id>.glb` (`wings_bat`, `hat_witch`, `lantern`, `bucket`), preloaded with the bots, hidden when missing. Catalogue: pumpkin leaf / bucket / witch hat, ghost bow / lantern / witch hat, bat wings / fang / bucket. `sonnet`
+- [ ] 1f-4. Browser pass: tune `BLOOM.threshold` (`?bt=`), `SLOT_FRAC` and `HAT_SINK` in `workshop.js`; check programs +0, palette on all kinds, accessory placement with the real GLBs. `sonnet`
