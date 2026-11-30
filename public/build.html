@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Bot-o-Lantern</title>
-<meta name="description" content="Assemble a chunky 3D bot, pull the lever and wake it up.">
+<meta name="description" id="metaDesc" content="Assemble a chunky 3D bot, pull the lever and wake it up.">
 <meta name="theme-color" content="#120a1c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css?v=36">
-<link rel="stylesheet" href="build.css?v=1">
+<link rel="stylesheet" href="build.css?v=2">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -40,6 +40,28 @@
   <i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 3v10M4 9l4 4 4-4"/></svg></i><span data-i18n="lab.lever"></span>
 </button>
 
+<section class="claim" id="claim" hidden data-i18n-aria="claim.card.aria" aria-labelledby="claimName">
+  <p class="label"><span class="no" data-i18n="claim.title"></span><i class="rule"></i><span id="claimSerial"></span></p>
+  <h1 id="claimName"></h1>
+  <p class="claim-tag" id="claimTag"></p>
+  <p class="claim-tier"><span data-i18n="claim.tier"></span><b id="claimTier"></b></p>
+  <dl class="claim-traits" id="claimTraits"></dl>
+  <p class="claim-check" id="claimCheck"></p>
+  <div class="claim-actions">
+    <button type="button" class="cbtn" data-act="av512" data-i18n="claim.av512"></button>
+    <button type="button" class="cbtn" data-act="av1024" data-i18n="claim.av1024"></button>
+    <button type="button" class="cbtn" data-act="cover" data-i18n="claim.cover"></button>
+    <button type="button" class="cbtn" data-act="link" data-i18n="claim.link"></button>
+    <button type="button" class="cbtn" data-act="embed" data-i18n="claim.embed"></button>
+  </div>
+  <label class="claim-field"><span data-i18n="claim.embedLabel"></span><input type="text" id="embedField" readonly spellcheck="false"></label>
+  <p class="claim-note" id="claimNote"></p>
+  <div class="claim-foot">
+    <button type="button" class="cbtn cbtn-main" id="editBtn" data-i18n="claim.edit"></button>
+    <a class="cbtn cbtn-main" id="makeBtn" href="build.html" hidden data-i18n="claim.make"></a>
+  </div>
+</section>
+
 <p class="sr" id="live" role="status" aria-live="polite"></p>
 
 <div class="lab-dock" id="dock">
@@ -47,6 +69,6 @@
   <nav class="lab-tabs" id="tabs" role="tablist" data-i18n-aria="build.tabs"></nav>
 </div>
 
-<script type="module" src="build.js?v=1"></script>
+<script type="module" src="build.js?v=2"></script>
 </body>
 </html>

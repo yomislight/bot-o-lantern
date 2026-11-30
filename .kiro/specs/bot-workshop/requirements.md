@@ -94,11 +94,11 @@ Users: people who publish AI bots (bot marketplaces, chat-app bots, support bots
 5. IF the microphone is off or denied, THEN THE overlay SHALL keep bobbing and SHALL NOT show an error. Turning mic reaction off SHALL stop the audio track.
 
 ## R16 Authenticity check
-1. Each bot SHALL print a check code on its cover card: 6 characters from the base32 alphabet (A–Z, 2–7).
-2. THE check code SHALL be the first 6 base32 characters of SHA-256 over a canonical string of the serial and every trait field in fixed order, prefixed by a site salt.
-3. FOR ALL valid recipes, the same input SHALL give the same code, and a change to any single trait field SHALL change the code (property test).
-4. `verify.html?s=<serial>&c=<code>` SHALL show "Authentic" when the recomputed code matches and "Not matching" otherwise. `verify.html?b=<build code>` SHALL accept a build code in place of `s`. Malformed input SHALL show "Not matching" and SHALL NOT throw.
-5. THE check code SHALL NOT be described as proof of ownership or origin. It catches typos and edited copies; the salt is public, so anyone who can run the page can make a valid code.
+1. Each bot SHALL print a check code on its cover card: 8 characters from the base32 alphabet (A–Z, 2–7). WHEN the signing API is unreachable (offline, `file://`), THE card SHALL omit the code and the claim screen SHALL show a small note.
+2. THE check code SHALL be the first 8 base32 characters of HMAC-SHA-256 (WebCrypto) over a canonical string of the serial and every trait field in fixed order, keyed by a server-side secret (`env.SIGN_SECRET`). `POST /api/sign {serial, code}` returns `{check}`; `GET /api/verify?s=&b=&c=` returns `{ok}`. (Changed 2026-11-30 from a public SHA-256 salt.)
+3. FOR ALL valid recipes, the same input SHALL give the same code, and a change to any single trait field SHALL change the code (property test, with a test secret).
+4. `verify.html?s=<serial>&b=<build code>&c=<code>` SHALL show "Authentic" when the server recomputation matches and "Not matching" otherwise (`b` is optional for pure summons). Malformed input SHALL show "Not matching" and SHALL NOT throw. WHEN the API is unreachable, THE page SHALL say it cannot check right now.
+5. THE check code SHALL NOT be described as proof of ownership or origin. It catches typos and edited copies. The signing endpoint is open, so anyone can obtain a valid code for any recipe through this site; the code shows the pair was not altered after signing, not who made it.
 
 ## R17 Emotion system (shared by builder preview, companion, overlay, embed)
 1. THE system SHALL have these states: `idle` (breathe, blink, eyes follow cursor), `thinking` (head tilt, slow sway, `...` and `?` above head), `happy` (hop, nod, brighter eyes, hearts or candy particles), `sad` (head down, body shrinks, dim eyes, small rain cloud), `sleepy` (head droops, `Zzz`), `startled` (jump and shake, eye flash), `celebrate` (spin, purple smoke, small lightning).

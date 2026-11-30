@@ -3,6 +3,9 @@ name = "bt4-kiroween"
 compatibility_date = "2026-10-01"
 pages_build_output_dir = "public"
 
+# Secrets (never commit): wrangler pages secret put SIGN_SECRET   (local dev: SIGN_SECRET=... in .dev.vars)
+# SIGN_SECRET keys the HMAC behind /api/sign and /api/verify (Bot-o-Lantern check codes).
+
 [[d1_databases]]
 binding = "DB"
 database_name = "bt4-notify"

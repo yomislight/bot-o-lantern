@@ -1,0 +1,8 @@
+{
+  "name": "bot-o-lantern-tests",
+  "private": true,
+  "type": "module",
+  "description": "Dev-only property tests. Nothing here is deployed (Pages serves public/ only).",
+  "scripts": { "test": "node --test" },
+  "devDependencies": { "fast-check": "^3.23.2" }
+}

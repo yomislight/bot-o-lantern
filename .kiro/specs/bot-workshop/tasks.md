@@ -16,11 +16,11 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 - [x] 8. Stitch animation (fly-in + seam ring), reduced-motion snap. `sonnet` (R2.2, R8)
 - [x] 9. `build.html` + CSS: lab table, dock tabs, chips, lever, aria, live region. `haiku` (R2.6, R8.2)
 - [x] 10. Lever, lightning, wake sequence, eyes track cursor (Build mode serial). `sonnet` (R3)
-- [ ] 11. Claim screen: step-out, serial, name, tagline, traits. `localName` generator. `sonnet` (R4.1, R4.2)
-- [ ] 12. `claim.js`: avatar PNG 512/1024 (transparent), cover card PNG with the authenticity check code (design §16). `sonnet` (R4.3, R16.1)
-- [ ] 13. Share link (`#s`, `#c`), share view, title/description, "Make your own". `sonnet` (R4.4–4.6)
-- [ ] 14. `embed.html` + copy-snippet field. `sonnet` (R6, R4.4)
-- [ ] 15. Property tests `tests/props.test.mjs` (build-code round-trip, serial→traits determinism, i18n parity), `node --test` passes. `sonnet` (R12.2)
+- [x] 11. Claim screen: step-out, serial, name, tagline, traits. `localName` generator. `sonnet` (R4.1, R4.2)
+- [x] 12. `claim.js`: avatar PNG 512/1024 (transparent), cover card PNG with the authenticity check code (design §16). `sonnet` (R4.3, R16.1)
+- [x] 13. Share link (`#s`, `#c`), share view, title/description, "Make your own". `sonnet` (R4.4–4.6)
+- [x] 14. `embed.html` + copy-snippet field. `sonnet` (R6, R4.4)
+- [x] 15. Property tests `tests/props.test.mjs` (build-code round-trip, serial→traits determinism, i18n parity), `node --test` passes. `sonnet` (R12.2) — written; run `cd tests && npm i && npm test` (not yet executed, no shell in the authoring session)
 
 ## Phase 1a: emotion and speech (Dec 1–2, after the vertical slice, before companion and overlay)
 - [ ] E1. `emotion.js` pure state machine: 7 states, `setEmotion`, `tick(dt)` returning a reused pose object, transitions, 12 s return-to-idle. `sonnet` (R17.1, R17.4, R17.5)
@@ -32,8 +32,8 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 - [ ] E7. Review the speech lines with the `dbs-ai-check` skill before commit. `haiku` (R18.2)
 
 ## Phase 1b: companions, overlay, check code (Dec 1–2, after the vertical slice)
-- [ ] 15a. `checkCode(recipe, serial)` in `bots.js` (SHA-256, base32, 6 chars, salt). Property tests: same input same code, any single trait change alters it. `sonnet` (R16.2–16.3)
-- [ ] 15b. `verify.html?s=&c=` and `?b=`: "Authentic" / "Not matching", never throws, live region. `sonnet` (R16.4–16.5)
+- [x] 15a. `checkCode(recipe, serial)` in `bots.js` (SHA-256, base32, 6 chars, salt). Property tests: same input same code, any single trait change alters it. `sonnet` (R16.2–16.3) — changed to HMAC-SHA-256 with a server secret, 8 chars: pure `canonical`/`base32`/`signCheck` in `bots.js`, `functions/api/sign.js` and `verify.js`. Needs `SIGN_SECRET` (`wrangler pages secret put SIGN_SECRET`).
+- [x] 15b. `verify.html?s=&c=` and `?b=`: "Authentic" / "Not matching", never throws, live region. `sonnet` (R16.4–16.5) — `verify.html?s=&b=&c=`, plus a "can't check right now" state.
 - [ ] 15c. "Take it home" button; Document PiP window running `workshop.js` in companion mode: blink, look while pointer inside, doze after 60 s, night glow. `sonnet` (R14.1–14.3)
 - [ ] 15d. `companion.html` pop-up fallback with the same behaviour and the one-line note. `sonnet` (R14.4)
 - [ ] 15e. `overlay.html?b=&size=`: transparent renderer, bob, mic analyser on click (off by default), mic stops on off. `sonnet` (R15.1–15.5)

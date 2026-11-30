@@ -120,3 +120,96 @@ export function traits(serial) {
 }
 
 export const pad4 = (n) => String(n).padStart(4, '0');
+
+// ---------- tier (stub until task 20 brings the weighted tables) ----------
+export const TIERS = ['common', 'rare', 'legendary'];
+export function tierOf(recipe) {
+  const r = sanitize(recipe);
+  if (r.finish > 0) return 'legendary';
+  const rare = [[5, 6, 7].includes(r.color), [4, 5, 6].includes(r.eye), r.item > 0, r.hat === 1].filter(Boolean).length;
+  return rare >= 2 ? 'rare' : 'common';
+}
+
+// ---------- name and tagline (deterministic from the recipe, no Math.random) ----------
+function hashStr(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+// lists = { pre: [..], suf: [..], tag: [..], sep: '' | ' ' } for the head kind and language.
+// build.js reads them from i18n (`name.*`), so this file stays free of copy.
+export function localName(recipe, lists) {
+  const r = sanitize(recipe);
+  const rnd = mulberry32(hashStr(encode(r)) ^ 0x6e616d65);
+  const pick = (a) => (Array.isArray(a) && a.length ? a[Math.min(a.length - 1, Math.floor(rnd() * a.length))] : '');
+  const pre = pick(lists?.pre), suf = pick(lists?.suf), tagline = pick(lists?.tag);
+  return { name: [pre, suf].filter(Boolean).join(lists?.sep ?? ''), tagline };
+}
+
+// ---------- share links and verification inputs ----------
+export function parseSerial(v) {
+  if (typeof v === 'number') return validSerial(v) ? v : null;
+  if (typeof v !== 'string' || !/^\d{1,4}$/.test(v)) return null;
+  const n = Number(v);
+  return validSerial(n) ? n : null;
+}
+
+// s = summon serial, c = build code, n = serial that goes with a build code. Never throws.
+export function resolveBot({ s, c, n } = {}) {
+  const build = typeof c === 'string' ? decode(c) : null;
+  const ns = parseSerial(n), ss = parseSerial(s);
+  if (build) return { recipe: build, serial: ns ?? ss, kind: 'build' };
+  if (ss !== null) return { recipe: traits(ss), serial: ss, kind: 'summon' };
+  return { recipe: { ...DEFAULT }, serial: null, kind: 'default' };
+}
+
+// What verify.js signs: a build code if given, else the serial's own traits. Null when the input is malformed.
+export function recipeForVerify(s, b) {
+  const serial = parseSerial(s);
+  if (serial === null) return null;
+  const recipe = b === undefined || b === null || b === '' ? traits(serial) : decode(b);
+  return recipe ? { serial, recipe } : null;
+}
+
+// ---------- check code: HMAC-SHA-256 over a canonical string, first 8 base32 characters ----------
+// The secret lives only on the server (env.SIGN_SECRET). These helpers are pure so tests can use a test secret.
+export const CHECK_LEN = 8;
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+// Fixed field order, version-prefixed. Returns null for an invalid serial or recipe.
+export function canonical(serial, recipe) {
+  if (!validSerial(serial) || !isValidRecipe(recipe)) return null;
+  return ['bol1', serial, ...FIELDS.map(([k]) => recipe[k])].join('|');
+}
+
+// RFC 4648 base32 without padding.
+export function base32(bytes) {
+  let out = '', buf = 0, bits = 0;
+  for (const b of bytes) {
+    buf = (buf << 8) | b; bits += 8;
+    while (bits >= 5) { out += B32[(buf >>> (bits - 5)) & 31]; bits -= 5; }
+    buf &= (1 << bits) - 1;
+  }
+  if (bits > 0) out += B32[(buf << (5 - bits)) & 31];
+  return out;
+}
+
+export const checkFromMac = (mac) => base32(mac).slice(0, CHECK_LEN);
+export const isCheckCode = (c) => typeof c === 'string' && /^[A-Z2-7]{8}$/.test(c);
+
+// WebCrypto exists in browsers, Workers and Node 20+. Returns null when the input is invalid.
+export async function signCheck(secret, serial, recipe) {
+  const msg = canonical(serial, recipe);
+  if (msg === null || typeof secret !== 'string' || !secret) return null;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return checkFromMac(new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(msg))));
+}
+
+// Constant-time string compare for equal-length codes.
+export function sameCheck(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}

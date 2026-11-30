@@ -157,6 +157,32 @@ const BOL = [
   ['name.suf.bat', '蝠蝠|小爪|翼翼|耳耳|夜貓|絨絨', 'Wing|Claw|Squeak|Ears|Moth|Velvet'],
   ['name.tag', '今晚準備好上工|安靜地把事情做完|在黑暗裡也找得到答案|隨時待命的小幫手|膽子不大，但很可靠|陪你熬過每個夜晚',
     'Ready for tonight\u2019s shift|Quietly gets things done|Finds answers even in the dark|A helper always on call|Small nerve, big reliability|Keeps you company all night'],
+  ['doc.verifyTitle', 'Bot-o-Lantern · 驗證碼', 'Bot-o-Lantern · Check code'],
+  ['doc.embedTitle', 'Bot-o-Lantern', 'Bot-o-Lantern'],
+  ['claim.card.aria', '領養卡', 'Claim card'],
+  ['claim.hat', '帽子', 'Hat'], ['claim.hat.0', '無', 'None'], ['claim.hat.1', '女巫帽', 'Witch hat'],
+  ['claim.av512', '頭像 512', 'Avatar 512'], ['claim.av1024', '頭像 1024', 'Avatar 1024'], ['claim.cover', '封面卡', 'Cover card'],
+  ['claim.link', '複製連結', 'Copy link'], ['claim.embed', '複製嵌入碼', 'Copy embed'],
+  ['claim.embedLabel', '嵌入碼（單行）', 'Embed snippet (one line)'],
+  ['claim.edit', '回去修改', 'Edit'], ['claim.make', '做一隻自己的', 'Make your own'],
+  ['claim.copied', '已複製', 'Copied'],
+  ['claim.copyfail', '無法自動複製，請選取欄位內容後手動複製。', 'Could not copy automatically. Select the field and copy it by hand.'],
+  ['claim.saved', '已儲存：{what}', 'Saved: {what}'],
+  ['claim.tab', '無法直接下載，圖片已在新分頁開啟。', 'Download failed. The image opened in a new tab.'],
+  ['claim.failed', '匯出失敗，請再試一次。', 'Export failed. Please try again.'],
+  ['claim.check', '驗證碼', 'Check code'],
+  ['claim.check.wait', '正在取得驗證碼…', 'Getting the check code…'],
+  ['claim.check.off', '目前連不上驗證服務，匯出的圖片不附驗證碼。', 'The check service is unreachable, so exported images leave out the check code.'],
+  ['claim.verify', '驗證這組碼', 'Verify this code'],
+  ['claim.ready', '{name} 已就位', '{name} is ready'],
+  ['verify.title', '驗證碼檢查', 'Check code'],
+  ['verify.intro', '依網址中的序號與驗證碼重新計算並比對。', 'This page recomputes the check code from the link and compares it.'],
+  ['verify.checking', '檢查中…', 'Checking…'],
+  ['verify.ok', '驗證通過', 'Authentic'], ['verify.bad', '驗證不符', 'Not matching'],
+  ['verify.off', '目前無法檢查，請稍後再試。', 'Can\u2019t check right now. Please try again shortly.'],
+  ['verify.note', '驗證碼只能發現打錯或被改過的複本，不代表擁有權或原創來源。', 'A check code catches typos and edited copies. It is not proof of ownership or origin.'],
+  ['verify.serial', '序號', 'Serial'], ['verify.build', '組裝碼', 'Build code'], ['verify.code', '驗證碼', 'Check code'],
+  ['verify.none', '（無）', '(none)'],
 ];
 for (const [k, zh, en] of BOL) { STR.zh[k] = zh; STR.en[k] = en; }
 
@@ -173,7 +199,7 @@ export function applyLang() {
   const root = document.documentElement;
   root.lang = lang === 'zh' ? 'zh-Hant' : 'en';
   root.dataset.lang = lang;
-  document.title = t({ play: 'doc.playTitle', build: 'doc.buildTitle' }[document.body.dataset.mode] || 'doc.title');
+  document.title = t({ play: 'doc.playTitle', build: 'doc.buildTitle', verify: 'doc.verifyTitle', embed: 'doc.embedTitle' }[document.body.dataset.mode] || 'doc.title');
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
   document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });

@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { KINDS, MAIN_COLORS, EYE_COLORS, DEFAULT, sanitize } from './bots.js?v=1';
+import { KINDS, MAIN_COLORS, EYE_COLORS, DEFAULT, sanitize } from './bots.js?v=2';
 
 const PART_URL = (k) => `models/parts/${k}.glb?v=1`;
 const EYE_MODE = { pumpkin: 0, ghost: 1, bat: 0 }; // 0: bright texels glow, 1: dark texels glow
@@ -100,7 +100,7 @@ function makeTint(shared) {
 }
 
 // ---------- the workshop ----------
-export async function createWorkshop(container, { onProgress } = {}) {
+export async function createWorkshop(container, { onProgress, embed = false } = {}) {
   const kinds = await loadKinds(onProgress);
   const rmq = window.matchMedia('(prefers-reduced-motion: reduce)');
   const reduced = () => rmq.matches;
@@ -186,6 +186,8 @@ export async function createWorkshop(container, { onProgress } = {}) {
     return { g, orbMat, top: new THREE.Vector3() };
   });
 
+  if (embed) [bench, ring, lever, ...coils.map((c) => c.g)].forEach((o) => { o.visible = false; });
+
   // lightning
   const boltMat = new THREE.LineBasicMaterial({ color: 0xcdb8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, toneMapped: false, depthWrite: false });
   const SEG = 14;
@@ -231,7 +233,8 @@ export async function createWorkshop(container, { onProgress } = {}) {
   const tint = makeTint(shared);
   const makeSlot = () => { const anim = new THREE.Group(); const inner = new THREE.Group(); anim.add(inner); bot.add(anim); return { anim, inner, mats: [], pivot: new THREE.Vector3(), has: false }; };
   const slots = { body: makeSlot(), head: makeSlot(), held: makeSlot() };
-  const tweens = [];
+  const tweens = []; // part fly-in: { slot, t, dur }
+  const seamRings = []; // seam rings live on their own wall-clock timer, so none can outlive its animation
   let cur = null;
   let headTop = new THREE.Vector3(0, 1, 0);
 
@@ -240,9 +243,19 @@ export async function createWorkshop(container, { onProgress } = {}) {
     s.mats.forEach((m) => m.dispose());
     s.mats = []; s.has = false;
     const ti = tweens.findIndex((t) => t.slot === s);
-    if (ti >= 0) { disposeRing(tweens[ti]); tweens.splice(ti, 1); }
+    if (ti >= 0) tweens.splice(ti, 1);
   }
-  function disposeRing(tw) { if (tw.ring) { scene.remove(tw.ring); tw.ring.geometry.dispose(); tw.ring.material.dispose(); } }
+  function disposeRing(r) { scene.remove(r.mesh); r.mesh.geometry.dispose(); r.mesh.material.dispose(); }
+  function stepRings() {
+    const now = performance.now();
+    for (let i = seamRings.length - 1; i >= 0; i--) {
+      const r = seamRings[i];
+      const k = clamp((now - r.born) / r.ms, 0, 1);
+      r.mesh.scale.setScalar(r.radius * (0.9 + 0.5 * k));
+      r.mesh.material.opacity = 0.9 * (1 - k) * (1 - k);
+      if (k >= 1) { disposeRing(r); seamRings.splice(i, 1); }
+    }
+  }
 
   // nodes -> clones carrying their original world pose inside the kind frame
   function cloneNode(node, wrapper, s, { eyes, mode }) {
@@ -290,7 +303,8 @@ export async function createWorkshop(container, { onProgress } = {}) {
       rg.rotation.x = Math.PI / 2;
       rg.position.copy(pivot);
       scene.add(rg);
-      tweens.push({ slot, t: 0, dur: 0.5, ring: rg, radius: Math.max(0.15, radius) });
+      seamRings.push({ mesh: rg, born: performance.now(), ms: 500, radius: Math.max(0.15, radius) });
+      tweens.push({ slot, t: 0, dur: 0.5 });
       slot.anim.scale.setScalar(0.9);
       slot.anim.position.y += 0.25;
     }
@@ -363,7 +377,7 @@ export async function createWorkshop(container, { onProgress } = {}) {
   }
 
   // ---------- layout ----------
-  let insetBottom = 0, W = 1, H = 1;
+  let insetBottom = 0, insetRight = 0, W = 1, H = 1;
   function layout() {
     const cw = container.clientWidth, ch = container.clientHeight;
     if (cw < 50 || ch < 50) return; // container not laid out yet; the ResizeObserver calls again
@@ -374,8 +388,8 @@ export async function createWorkshop(container, { onProgress } = {}) {
     camera.fov = narrow ? 34 : 28;
     camera.aspect = aspect;
     const tanH = Math.tan((camera.fov * Math.PI) / 360);
-    const topInset = narrow ? 56 : 72;
-    const lx = narrow ? 0.66 : 1.25;
+    const topInset = embed ? 8 : narrow ? 56 : 72;
+    const lx = embed ? 0 : narrow ? 0.66 : 1.25;
     const usable = Math.max(H * 0.4, H - insetBottom - topInset);
     const halfW = Math.max(fit.hw, lx + 0.3); // keep lever and coils in frame
     let dist = Math.max((fit.hh * 1.22 * H / usable) / (2 * tanH), (halfW * 1.1) / (tanH * aspect));
@@ -383,9 +397,10 @@ export async function createWorkshop(container, { onProgress } = {}) {
     // shift the target down so the bot sits centred in the space above the dock
     const upp = (2 * dist * tanH) / H; // world units per pixel at the target
     const ty = fit.cy - ((insetBottom - topInset) * 0.5) * upp;
-    camera.clearViewOffset();
     camera.position.set(0, ty + dist * 0.12, dist);
     camera.lookAt(0, ty, 0);
+    // a side panel (claim card on wide screens) pushes the bot left by half its width
+    if (insetRight > 0) camera.setViewOffset(W, H, insetRight * 0.5, 0, W, H); else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     lever.position.set(lx, 0, 0.35);
     coils[0].g.position.set(-lx, 0, 0.2);
@@ -403,13 +418,13 @@ export async function createWorkshop(container, { onProgress } = {}) {
   const setNdc = (e) => { const r = renderer.domElement.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); };
   const overLever = () => { ray.setFromCamera(ndc, camera); return ray.intersectObjects([hit, knob], false).length > 0; };
   const cv = renderer.domElement;
-  const onDown = (e) => { setNdc(e); if (overLever() && !seq) { drag = { y0: e.clientY, moved: 0 }; cv.setPointerCapture(e.pointerId); } };
+  const onDown = (e) => { if (embed) return; setNdc(e); if (overLever() && !seq) { drag = { y0: e.clientY, moved: 0 }; cv.setPointerCapture(e.pointerId); } };
   const onMove = (e) => {
     setNdc(e);
     look.touch = e.pointerType === 'touch';
     if (!look.touch) { look.x = ndc.x; look.y = ndc.y; }
     if (drag) { drag.moved = Math.max(drag.moved, Math.abs(e.clientY - drag.y0)); if (drag.moved > 6) leverT = clamp((e.clientY - drag.y0) / 110, 0, 1); }
-    else cv.style.cursor = !seq && overLever() ? 'pointer' : '';
+    else if (!embed) cv.style.cursor = !seq && overLever() ? 'pointer' : '';
   };
   const onUp = (e) => {
     if (!drag) return;
@@ -496,10 +511,12 @@ export async function createWorkshop(container, { onProgress } = {}) {
   // ---------- loop ----------
   const clock = new THREE.Clock();
   let time = 0, yaw = 0, pitch = 0, roll = 0, ex = EXPR[0], exCur = { p: 0, r: 0, g: 1 }, raf = 0, alive = true;
+  let stepK = 0, stepGoal = 0, popT = 1;
   function tick() {
     if (!alive) return;
     raf = requestAnimationFrame(tick);
     const dt = Math.min(clock.getDelta(), 0.05);
+    stepRings();
     if (document.hidden) return;
     time += dt;
     const rm = reduced();
@@ -516,9 +533,18 @@ export async function createWorkshop(container, { onProgress } = {}) {
       const k = clamp(tw.t / tw.dur, 0, 1), e = 1 - Math.pow(1 - k, 3);
       tw.slot.anim.position.copy(tw.slot.pivot).y += 0.25 * (1 - e);
       tw.slot.anim.scale.setScalar(lerp(0.9, 1, e));
-      tw.ring.scale.set(tw.radius * (0.9 + 0.5 * k), tw.radius * (0.9 + 0.5 * k), tw.radius * (0.9 + 0.5 * k));
-      tw.ring.material.opacity = 0.9 * (1 - k);
-      if (k >= 1) { disposeRing(tw); tw.slot.anim.position.copy(tw.slot.pivot); tw.slot.anim.scale.setScalar(1); tweens.splice(i, 1); }
+      if (k >= 1) { tw.slot.anim.position.copy(tw.slot.pivot); tw.slot.anim.scale.setScalar(1); tweens.splice(i, 1); }
+    }
+
+    // claim: bot steps forward, head pops up once and settles (reduced motion: snap)
+    stepK = rm ? stepGoal : lerp(stepK, stepGoal, 1 - Math.exp(-dt * 4));
+    if (Math.abs(stepK - stepGoal) < 0.002) stepK = stepGoal;
+    bot.position.z = 0.42 * stepK;
+    if (popT < 1) popT = rm ? 1 : Math.min(1, popT + dt / 1.0);
+    if (!tweens.some((tw) => tw.slot === slots.head)) {
+      const pop = popT < 1 ? Math.sin(popT * Math.PI) : 0;
+      slots.head.anim.scale.setScalar(1 + 0.06 * pop);
+      slots.head.anim.position.copy(slots.head.pivot).y += 0.05 * pop;
     }
 
     // head pose: expression + look
@@ -546,8 +572,36 @@ export async function createWorkshop(container, { onProgress } = {}) {
     alive = false; cancelAnimationFrame(raf); ro.disconnect();
     window.removeEventListener('pointermove', onWinMove);
     Object.values(slots).forEach(clearSlot);
-    tweens.forEach(disposeRing);
+    seamRings.forEach(disposeRing); seamRings.length = 0;
     renderer.dispose(); pmrem.dispose(); cv.remove();
+  }
+
+  // Render the bot alone (no bench, lever, coils, lightning) into a square transparent canvas.
+  // Uses the live renderer so tone mapping and colours match the screen, then restores the layout.
+  function snapshot(size = 1024) {
+    const hidden = [bench, ring, lever, ...coils.map((c) => c.g), ...bolts, flashSprite];
+    const was = hidden.map((o) => o.visible);
+    hidden.forEach((o) => { o.visible = false; });
+    const sv = { r: slots.head.anim.rotation.clone(), sy: bot.scale.y, z: bot.position.z, y: bot.position.y };
+    slots.head.anim.rotation.set(0, 0, 0); bot.scale.y = 1;
+    const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 60);
+    const tanH = Math.tan((cam.fov * Math.PI) / 360);
+    const dist = Math.max(fit.hh * 1.15, fit.hw * 2 * 1.15) / (2 * tanH);
+    cam.position.set(0, fit.cy + dist * 0.05, dist + bot.position.z);
+    cam.lookAt(0, fit.cy, bot.position.z);
+    const out = document.createElement('canvas');
+    out.width = out.height = size;
+    try {
+      renderer.setPixelRatio(1);
+      renderer.setSize(size, size, false);
+      renderer.render(scene, cam);
+      out.getContext('2d').drawImage(renderer.domElement, 0, 0, size, size);
+    } finally {
+      hidden.forEach((o, i) => { o.visible = was[i]; });
+      slots.head.anim.rotation.copy(sv.r); bot.scale.y = sv.sy;
+      layout();
+    }
+    return out;
   }
 
   return {
@@ -557,6 +611,12 @@ export async function createWorkshop(container, { onProgress } = {}) {
     isAwake: () => awake,
     isPowering: () => !!seq,
     setBottomInset(px) { insetBottom = Math.max(0, px | 0); layout(); },
+    setRightInset(px) { insetRight = Math.max(0, px | 0); layout(); },
+    // claim screen: the bot steps forward and its head pops up; false steps back
+    claim(on) { stepGoal = on ? 1 : 0; if (on) popT = 0; },
+    // share and embed views: skip the power-on sequence
+    wakeNow() { awake = true; leverGoal = 0; },
+    snapshot,
     dispose,
     get renderer() { return renderer; },
   };
