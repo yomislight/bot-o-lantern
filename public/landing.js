@@ -1,9 +1,9 @@
 // Bot-o-Lantern showcase: scroll progress drives one pinned workshop.js scene (camera, lights, bot state).
 // Chapters: 0 hero (lights come on one by one), 1 meet the specimens, 2 make it yours (wake + palettes and finishes),
 // 3 dissect, 4 take it home, 5 rarity, outro. Each character stays whole: no part swapping.
-import { t, applyLang } from './i18n.js?v=9';
-import { createWorkshop } from './workshop.js?v=6';
-import { DEFAULT } from './bots.js?v=2';
+import { t, applyLang } from './i18n.js?v=10';
+import { createWorkshop } from './workshop.js?v=7';
+import { DEFAULT, makeEye } from './bots.js?v=3';
 
 const $ = (s, r = document) => r.querySelector(s);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -19,17 +19,17 @@ const ANCHOR = [0, 0.05, 0.6, 0.5, 0.2, 0.55]; // where a rail click lands insid
 const loader = $('#loader'), gv = $('#gv'), state = $('#s2'), stateText = $('#s2t');
 const rows = [...document.querySelectorAll('#headRows li')];
 const finRows = [...document.querySelectorAll('#finRows li')];
-// Curated palettes for chapter 02: indices into MAIN_COLORS / EYE_COLORS in bots.js, plus the finish look.
+// Curated looks for chapter 02: palette index (see PALETTES in bots.js), eye (colour * 3 + level) and finish (0 jelly, 1 vinyl, 2 glow).
 const PALETTES = [
-  { color: 0, eye: 0, look: 'jelly' }, // original texture, toxic green eyes
-  { color: 6, eye: 5, look: 'vinyl' }, // berry, ice blue
-  { color: 4, eye: 7, look: 'glow' }, // toxic green, candle white
+  { palette: 0, eye: makeEye(0, 1), finish: 0 }, // original texture, toxic green eyes, jelly gloss
+  { palette: 2, eye: makeEye(3, 1), finish: 1 }, // berry, ice blue eyes, vinyl matte
+  { palette: 4, eye: makeEye(5, 2), finish: 2 }, // mint, bright candle-white eyes, glow in the dark
 ];
 const mDesk = $('#mDesk'), mStream = $('#mStream');
 
 let ws = null, tops = [], ranges = [], outroTop = 0, maxScroll = 1;
 let xrayUser = null; // null = automatic, boolean = the visitor pressed the toggle
-let mock = 'desk', lastKey = '', lastLook = '', q = 0;
+let mock = 'desk', lastKey = '', q = 0;
 
 function measure() {
   const y = scrollY;
@@ -87,16 +87,14 @@ function sync() {
   document.body.style.setProperty('--lit', smooth(0.1, 1, h).toFixed(3));
   document.body.style.setProperty('--sp', clamp(y / maxScroll, 0, 1).toFixed(4));
 
-  // 01: each specimen is whole (head and body of the same kind): pumpkin, ghost, bat.
-  // 02: the current bot (pumpkin) cycles three curated palettes and finishes. 05 and the closing: golden finish.
+  // 01: each specimen is a whole character: pumpkin, ghost, bat.
+  // 02: the pumpkin cycles three curated looks (palette, eyes, finish). 05 and the closing: gold finish.
   let kind = 0, pal = 0;
   if (act === 1) { const p = P[1]; kind = p < 0.34 ? 0 : p < 0.67 ? 1 : 2; }
   if (act === 2) { const p = P[2]; pal = p < 0.38 ? 0 : p < 0.7 ? 1 : 2; }
   const pl = PALETTES[pal];
-  const rec = act >= 5 ? { ...DEFAULT, finish: 1 } : { ...DEFAULT, head: kind, body: kind, color: pl.color, eye: pl.eye };
-  const look = act === 2 ? pl.look : 'jelly';
-  if (look !== lastLook) { lastLook = look; ws.setLook(look); }
-  const key = [rec.head, rec.body, rec.color, rec.eye, rec.finish].join(':');
+  const rec = act >= 5 ? { ...DEFAULT, finish: 3 } : { ...DEFAULT, kind, palette: pl.palette, eye: pl.eye, finish: act === 2 ? pl.finish : 0 };
+  const key = [rec.kind, rec.palette, rec.eye, rec.finish].join(':');
   if (key !== lastKey) { lastKey = key; ws.setRecipe(rec, { animate: true }); }
   rows.forEach((li, i) => li.classList.toggle('on', act === 1 && i === kind));
   finRows.forEach((li, i) => li.classList.toggle('on', act === 2 && i === pal));
@@ -160,7 +158,7 @@ async function boot() {
   measure();
   document.addEventListener('langchange', renderState);
   try {
-    ws = await createWorkshop($('#stage'), { onProgress: (p) => loader.style.setProperty('--p', p), interactive: false, stitchIntro: false, look: 'jelly' });
+    ws = await createWorkshop($('#stage'), { onProgress: (p) => loader.style.setProperty('--p', p), interactive: false, stitchIntro: false, rig: true });
   } catch (err) {
     console.error(err);
     loader.querySelector('.label').textContent = t('lab.err');

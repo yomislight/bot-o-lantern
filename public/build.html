@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Bot-o-Lantern</title>
-<meta name="description" id="metaDesc" content="Assemble a chunky 3D bot, pull the lever and wake it up.">
-<meta name="theme-color" content="#120a1c">
+<meta name="description" id="metaDesc" content="Pick a character, make it yours, pull the lever and wake it up.">
+<meta name="theme-color" content="#F4EFF8">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css?v=36">
-<link rel="stylesheet" href="build.css?v=2">
+<link rel="stylesheet" href="build.css?v=3">
 <link rel="stylesheet" href="dissect.css?v=1">
 <script type="importmap">
 { "imports": {
@@ -19,34 +19,77 @@
 } }
 </script>
 </head>
-<body data-mode="build" class="lab">
+<body data-mode="build" class="lab" data-step="1">
+<!-- stage colour follows the character: three layers that crossfade in 400 ms, faint Halloween line-art on top -->
+<div class="backdrop" id="backdrop" aria-hidden="true">
+  <i class="bd" data-k="0"></i><i class="bd" data-k="1"></i><i class="bd" data-k="2"></i>
+  <svg class="lineart" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M1010 110a58 58 0 1 0 64 86a46 46 0 0 1-64-86z"/>
+    <path d="M900 70v16M892 78h16M1120 260v12M1114 266h12M820 170v10M815 175h10M150 330v12M144 336h12"/>
+    <g transform="translate(70 560)"><path d="M0 70c0-44 36-70 84-70s84 26 84 70-36 62-84 62S0 114 0 70z"/><path d="M84 0c0-18 6-28 20-36"/><path d="M52 6c-20 22-20 100 0 122M116 6c20 22 20 100 0 122"/></g>
+    <g transform="translate(930 560)"><path d="M0 20C14 0 34 0 50 18C56 10 62 6 70 6C70 14 74 20 80 22C86 20 90 14 90 6C98 6 104 10 110 18C126 0 146 0 160 20C146 16 134 22 124 36C116 28 108 30 100 40C94 32 86 36 80 46C74 36 66 32 60 40C52 30 44 28 36 36C26 22 14 16 0 20Z"/></g>
+    <g transform="translate(260 110)"><path d="M0 70C0 30 22 0 50 0s50 30 50 70v60l-16-12-17 12-17-12-17 12-17-12L0 130z"/><circle cx="36" cy="60" r="6"/><circle cx="64" cy="60" r="6"/></g>
+    <path d="M0 0L220 220M0 0L120 260M0 0L260 120M0 0L40 280M0 0L280 40M60 0Q50 50 0 60M110 0Q100 100 0 110M170 0Q150 150 0 170"/>
+  </svg>
+</div>
 <div id="stage" role="img" data-i18n-aria="build.stage"></div>
 <div class="dx-layer" id="dxLayer" aria-hidden="true"></div>
-<div class="veil" aria-hidden="true"></div>
+<div class="zap" id="zap" aria-hidden="true"></div>
 <div class="loader" id="loader"><span class="label">Bot-o-Lantern</span><i id="loadBar"></i></div>
 
 <header class="top">
-  <a class="back" href="index.html"><i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M10 3L5 8l5 5"/></svg></i><span data-i18n="build.back"></span></a>
-  <p class="mark">Bot<i></i>o<i></i>Lantern<span class="mark-sub" data-i18n="build.brand"></span></p>
+  <div class="top-left">
+    <a class="back" href="index.html"><i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M10 3L5 8l5 5"/></svg></i><span data-i18n="build.back"></span></a>
+    <p class="mark">Bot<i></i>o<i></i>Lantern</p>
+  </div>
+  <ol class="steps" id="steps" data-i18n-aria="step.aria">
+    <li><button type="button" data-step="1"><span class="sn">01</span><span data-i18n="step.1"></span></button></li>
+    <li><button type="button" data-step="2"><span class="sn">02</span><span data-i18n="step.2"></span></button></li>
+    <li><button type="button" data-step="3"><span class="sn">03</span><span data-i18n="step.3"></span></button></li>
+  </ol>
   <div class="top-right">
     <div class="lang" role="group" aria-label="Language"><button type="button" data-lang="zh">中</button><span>/</span><button type="button" data-lang="en">EN</button></div>
   </div>
 </header>
 
-<aside class="lab-status">
-  <p class="label"><span class="no" data-i18n="lab.mode.build"></span><i class="rule"></i><span id="labState"></span></p>
-  <p class="lab-hint" id="labHint" data-i18n="lab.leverHint"></p>
+<!-- step 1: pick a character -->
+<main class="pick" id="pick" aria-labelledby="pickTitle">
+  <p class="label"><span class="no">01</span><i class="rule"></i><span data-i18n="step.1"></span></p>
+  <h1 id="pickTitle" data-i18n="pick.title"></h1>
+  <p class="pick-sub" data-i18n="pick.sub"></p>
+  <div class="pick-grid" id="pickGrid">
+    <button type="button" class="pick-card" data-kind="0" style="--stage:#E3D4F7;--stage-hi:#F1E9FB">
+      <span class="pc-img" aria-hidden="true"></span>
+      <span class="pc-meta"><span class="pc-no">01</span><b class="pc-name" data-i18n="build.kind.pumpkin"></b></span>
+      <span class="pc-line" data-i18n="land.sp.pumpkin"></span>
+      <span class="pc-go"><span data-i18n="pick.go"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+    </button>
+    <button type="button" class="pick-card" data-kind="1" style="--stage:#D3F0E4;--stage-hi:#E6F7EF">
+      <span class="pc-img" aria-hidden="true"></span>
+      <span class="pc-meta"><span class="pc-no">02</span><b class="pc-name" data-i18n="build.kind.ghost"></b></span>
+      <span class="pc-line" data-i18n="land.sp.ghost"></span>
+      <span class="pc-go"><span data-i18n="pick.go"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+    </button>
+    <button type="button" class="pick-card" data-kind="2" style="--stage:#FFDCC8;--stage-hi:#FFEBDD">
+      <span class="pc-img" aria-hidden="true"></span>
+      <span class="pc-meta"><span class="pc-no">03</span><b class="pc-name" data-i18n="build.kind.bat"></b></span>
+      <span class="pc-line" data-i18n="land.sp.bat"></span>
+      <span class="pc-go"><span data-i18n="pick.go"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+    </button>
+  </div>
+  <button type="button" class="link-btn" id="summon" data-i18n="pick.summon" data-i18n-aria="pick.summon.aria"></button>
+</main>
+
+<aside class="lab-status" id="labStatus" hidden>
+  <p class="spec" id="spec"></p>
+  <p class="lab-hint" id="labHint" data-i18n="lab.hint.diy"></p>
 </aside>
 
-<button type="button" class="lever-btn" id="lever" data-i18n-aria="lab.lever.aria" disabled>
-  <i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 3v10M4 9l4 4 4-4"/></svg></i><span data-i18n="lab.lever"></span>
-</button>
-
-<div class="dx-ctl" id="dxCtl">
-  <button type="button" class="dx-btn" id="dissect" aria-pressed="false" disabled>
-    <i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2v4M8 10v4M3 8h3M10 8h3"/></svg></i><span data-i18n="dx.btn"></span>
+<div class="lever-wrap" id="leverWrap" hidden>
+  <button type="button" class="lever-btn" id="lever" data-i18n-aria="lab.lever.aria" disabled>
+    <span data-i18n="lab.lever"></span><kbd>Space</kbd>
   </button>
-  <button type="button" class="dx-btn dx-sub" id="dxray" aria-pressed="false" hidden><span data-i18n="dx.xray"></span></button>
+  <p class="lever-hint" data-i18n="lab.leverHint"></p>
 </div>
 
 <section class="claim" id="claim" hidden data-i18n-aria="claim.card.aria" aria-labelledby="claimName">
@@ -73,11 +116,19 @@
 
 <p class="sr" id="live" role="status" aria-live="polite"></p>
 
-<div class="lab-dock" id="dock">
+<!-- step 2: DIY dock. Six categories, each with its own colour. -->
+<div class="lab-dock" id="dock" hidden>
+  <div class="dock-head">
+    <nav class="lab-tabs" id="tabs" role="tablist" data-i18n-aria="build.tabs"></nav>
+    <div class="dock-tools">
+      <button type="button" class="tool" id="undo" disabled><span data-i18n="tool.undo"></span><kbd>Z</kbd></button>
+      <button type="button" class="tool" id="surprise"><span data-i18n="tool.surprise"></span><kbd>R</kbd></button>
+      <button type="button" class="tool" id="sound" aria-pressed="false"><span id="soundLabel" data-i18n="tool.sound.off"></span></button>
+    </div>
+  </div>
   <div class="lab-panels" id="panels"></div>
-  <nav class="lab-tabs" id="tabs" role="tablist" data-i18n-aria="build.tabs"></nav>
 </div>
 
-<script type="module" src="build.js?v=4"></script>
+<script type="module" src="build.js?v=5"></script>
 </body>
 </html>

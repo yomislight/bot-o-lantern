@@ -51,15 +51,15 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 
 ## Phase 2: other kinds (Dec 2)
 - [x] 16. Generate ghost and bat bots, split, export `public/models/parts/ghost.glb` and `bat.glb` (per kind), size < 4 MB, PROVENANCE entry. `sonnet` (R1)
-- [ ] 17. Cross-kind fit (neck/base scale), 3×3 head/body grid check. `sonnet` (R1.2)
-- [ ] 18. Held items (bucket + two more) and witch hat accessory. `sonnet` (R1.2)
+- [x] 17. ~~Cross-kind fit (neck/base scale), 3×3 head/body grid check.~~ Superseded by Phase 1e: no cross-kind mixing. `sonnet` (R1.2)
+- [x] 18. ~~Held items (bucket + two more) and witch hat accessory.~~ Superseded by Phase 1e: two procedural accessories per kind (leaf crown, candy bucket, bow, tiny crown, cape, fang glint). `sonnet` (R1.2)
 - [ ] 19. Ghost Vision and lighting presets in the lab (Teardown dropped). `sonnet` (R2.5)
 
 ## Phase 3: rarity and legendary (Dec 3)
-- [ ] 20. Full trait tables, tiers, `traits(serial)` for all kinds. `sonnet` (R5.1–5.2)
+- [x] 20. Full trait tables, tiers, `traits(serial)` for all kinds. `sonnet` (R5.1–5.2) — done in 1e-1 (legendary = gold or holo finish, about 8%)
 - [ ] 21. Random summon mode on the lever, serial display `#0042`, tier on claim and card. `sonnet` (R3.2, R5.5)
 - [ ] 22. Golden shader first, then holographic, glow-in-the-dark. Legendary reveal sequence. `sonnet` (R1.4, R3.3)
-- [ ] 23. Rarity distribution property test within tolerance. `sonnet` (R5.3, R12.2)
+- [x] 23. Rarity distribution property test within tolerance. `sonnet` (R5.3, R12.2) — written in 1e-6, not run yet
 - [ ] 24. Landing hero rewrite ("Give your AI bot a body."), fix known copy issues (`foot.disc`, meta description). `haiku` (R11.1)
 - [ ] 25. Remove `window.__bot`, delete `market.js`, pause on `visibilitychange`, bump all `?v=`. `haiku` (R13, R9)
 - [ ] 26. Mobile check at 375 px, fps check, tune lighting. `sonnet` (R9, R2.6)
@@ -82,4 +82,17 @@ Stretch → glow shader → holo shader → bat kind → extra held items → le
 ## Phase 1d: landing refresh (2026-11-30)
 
 Done (untested, Claude Code to run): landing chapter 01 "Meet the specimens" (camera visits each whole character, specimen tag = name + trait line); chapter 02 "Make it yours" (wake early in the chapter, then 3 palettes x finishes: jelly / vinyl / glow, no part swapping); `workshop.js` `look` option and `setLook()` (MeshPhysicalMaterial, clearcoat 1, clearcoatRoughness 0.06, roughness 0.3 for jelly, key 3.6, pink and mint rim lights); "Build yours" white-to-lilac flash (600 ms, instant under reduced motion) before `build.html`; default language `en`. Versions bumped: i18n 9, workshop 5, landing.js/css 2, build.js 4, embed.js 3, verify.js 3.
-Next run: bright pastel build lab (build.html); decide whether build/embed/claim use `look: 'jelly'` (they currently keep the original material response). Build lab item picker still lists cross-kind items ("Pumpkin prop" etc.) and needs the no-mixing rework.
+Next run: bright pastel build lab (build.html); decide whether build/embed/claim use `look: 'jelly'` (they currently keep the original material response). Build lab item picker still lists cross-kind items ("Pumpkin prop" etc.) and needs the no-mixing rework. → Done in Phase 1e below.
+
+## Phase 1e: bright pastel build lab, single character + DIY (2026-11-30, authored without a shell, nothing run)
+
+Recipe is now `{kind, palette, eye, finish, accessory, mood}` (kind 0..2, palette 0..5, eye = colour 0..5 × 3 + level 0..2, finish 0 jelly / 1 vinyl / 2 glow / 3 gold / 4 holo, accessory 0..2, mood 0..4). Build code version 2 (6 chars as before, old codes decode to null), check-code canonical prefix `bol2`. Old share links and old check codes stop working on purpose.
+- [x] 1e-1. `bots.js`: new recipe, `PALETTES`, `EYE_COLORS`, `EYE_LEVELS`, `ACCESSORIES`, `STAGE`; `traits(serial)` rolls the whole recipe (legendary = gold or holo, 8%); `tierOf`; pure `cycleField` and `surprise` for the keyboard and Surprise me. `sonnet`
+- [x] 1e-2. `workshop.js` rewrite: all three kinds built at load; five finish materials per mesh created once and compiled in a warm-up render; palette and eye are uniform writes; Ghost Vision is one shared material; six procedural accessories; five moods with a sprite icon; click hop and rapid-click startle; spring lever that fires past 85%; orbit, wheel and pinch zoom; gaze without raycasts; render loop stops when hidden or after 2 s idle; `?perf=1` overlay (fps, draw calls, programs since load); `theme: 'lab'` bright studio (ACES 1.1, pink and mint rims, porcelain props). `sonnet`
+- [x] 1e-3. `build.html`, `build.css`, `build.js`: step 1 character cards on stage colours (pre-rendered thumbnails) plus random summon, step 2 DIY dock with six coloured categories, Undo, Surprise me, optional sound, keys 1-6 / arrows / Space / R / Z, step 3 lever, wake, claim; arrival: lights off for at least 300 ms, then on. `sonnet`
+- [x] 1e-4. `i18n.js`: paired zh and en keys for steps, picker, categories, palettes, eyes, finishes, accessories, moods, tools, dissect lines. Cross-kind copy removed. `haiku`
+- [x] 1e-5. `claim.js` cover card in the pastel look; `landing.js` and `embed.js` moved to the new recipe; versions bumped (bots 3, i18n 10, workshop 7, claim 2, build.js 5, build.css 3, landing.js 3, embed.js 4, verify.js 4). `sonnet`
+- [x] 1e-6. `tests/props.test.mjs` rewritten for the new recipe: round trip, determinism, rarity mix over all 10 000 serials, `cycleField`, `surprise`, check code, i18n parity and option copy coverage. `sonnet`
+- [ ] 1e-7. Run `cd tests && npm i && npm test` and fix whatever fails. `sonnet`
+- [ ] 1e-8. Browser pass with `?perf=1` on `build.html` and `index.html`: about 60 fps on a laptop; `programs +0 since load` after clicking every option, kind and finish; draw calls; accessory placement per kind (positions are derived from part bounding boxes and the sockets, so tune the factors in `buildAccessories`); palette tint and finish looks on the bright stage; thumbnails; dissect cards; 375 px layout; reduced motion; lever feel. `sonnet`
+- [ ] 1e-9. Add `.kiro/steering/product.md` and `codebase.md` notes for the new recipe and the lab (not done in this run). `haiku`

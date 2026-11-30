@@ -15,12 +15,43 @@ globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.document = { addEventListener() {}, querySelectorAll: () => [], documentElement: {}, body: { dataset: {} }, dispatchEvent() {} };
 const { STR } = await load('../public/i18n.js');
 
-const { FIELDS, KINDS, SERIAL_MAX, encode, decode, sanitize, isValidRecipe, traits, localName, tierOf,
+const { FIELDS, KINDS, SERIAL_MAX, DEFAULT, PALETTES, ACCESSORIES, EYE_COLORS, EYE_LEVELS, MOODS, FINISHES, STAGE, FIRST_LEGENDARY, PICKABLE_FINISHES,
+  encode, decode, sanitize, isValidRecipe, traits, localName, tierOf, isLegendary, cycleField, surprise, mulberry32, makeEye, eyeColorOf, eyeLevelOf,
   canonical, base32, signCheck, checkFromMac, isCheckCode, sameCheck, resolveBot, recipeForVerify, parseSerial, CHECK_LEN } = bots;
 
 const recipeArb = fc.record(Object.fromEntries(FIELDS.map(([k, n]) => [k, fc.integer({ min: 0, max: n - 1 })])));
+const pickableArb = recipeArb.map((r) => ({ ...r, finish: r.finish % PICKABLE_FINISHES }));
 const serialArb = fc.integer({ min: 0, max: SERIAL_MAX });
 const SECRET = 'test-secret-not-the-real-one';
+const size = (field) => FIELDS.find(([k]) => k === field)[1];
+
+test('recipe shape is {kind, palette, eye, finish, accessory, mood}', () => {
+  assert.deepEqual(FIELDS.map(([k]) => k), ['kind', 'palette', 'eye', 'finish', 'accessory', 'mood']);
+  assert.ok(isValidRecipe(DEFAULT));
+  assert.equal(Object.isFrozen(DEFAULT), true);
+});
+
+test('option tables match the recipe field sizes', () => {
+  assert.equal(KINDS.length, size('kind'));
+  assert.equal(STAGE.length, KINDS.length);
+  for (const k of KINDS) {
+    assert.equal(PALETTES[k].length, size('palette'), `palettes of ${k}`);
+    assert.ok(PALETTES[k][0].orig, `${k} palette 0 keeps the original texture`);
+    assert.equal(ACCESSORIES[k].length, size('accessory'), `accessories of ${k}`);
+    assert.equal(ACCESSORIES[k][0], 'none');
+  }
+  assert.equal(EYE_COLORS.length * EYE_LEVELS.length, size('eye'));
+  assert.equal(FINISHES.length, size('finish'));
+  assert.equal(MOODS.length, size('mood'));
+  assert.equal(FIRST_LEGENDARY, 3);
+});
+
+test('eye helpers round-trip colour and level', () => {
+  fc.assert(fc.property(fc.integer({ min: 0, max: size('eye') - 1 }), (e) => {
+    assert.equal(makeEye(eyeColorOf(e), eyeLevelOf(e)), e);
+    assert.ok(eyeColorOf(e) < EYE_COLORS.length && eyeLevelOf(e) < EYE_LEVELS.length);
+  }));
+});
 
 test('build code round-trips for every valid recipe', () => {
   fc.assert(fc.property(recipeArb, (r) => {
@@ -38,6 +69,10 @@ test('decode never throws and only returns valid recipes', () => {
   fc.assert(fc.property(fc.string({ maxLength: 8 }), (s) => { const r = decode(s); assert.ok(r === null || isValidRecipe(r)); }));
 });
 
+test('codes from the old head/body/item recipe (version 1) are rejected', () => {
+  assert.equal(decode('IAAAAA'), null); // first three bits are 001
+});
+
 test('sanitize always yields a valid recipe', () => {
   fc.assert(fc.property(fc.anything(), (x) => assert.ok(isValidRecipe(sanitize(x)))));
 });
@@ -48,6 +83,26 @@ test('traits(serial) is deterministic and valid for all serials', () => {
     assert.deepEqual(a, b);
     assert.ok(isValidRecipe(a));
   }), { numRuns: 500 });
+});
+
+test('serial to traits: legendary means gold or holo, and the rarity mix stays near its design', () => {
+  let legendary = 0, rare = 0;
+  const kinds = [0, 0, 0], finishes = [0, 0, 0, 0, 0];
+  for (let s = 0; s <= SERIAL_MAX; s++) {
+    const r = traits(s);
+    kinds[r.kind]++; finishes[r.finish]++;
+    const tier = tierOf(r);
+    assert.equal(tier === 'legendary', r.finish >= FIRST_LEGENDARY, `serial ${s}`);
+    assert.equal(isLegendary(r), r.finish >= FIRST_LEGENDARY);
+    if (tier === 'legendary') legendary++;
+    if (tier === 'rare') rare++;
+  }
+  const n = SERIAL_MAX + 1;
+  assert.ok(legendary / n > 0.05 && legendary / n < 0.11, `legendary share ${legendary / n}`);
+  assert.ok(rare > 0 && rare / n < 0.5, `rare share ${rare / n}`);
+  kinds.forEach((c, i) => assert.ok(c / n > 0.28 && c / n < 0.39, `kind ${i} share ${c / n}`));
+  assert.ok(finishes[0] / n > 0.44 && finishes[0] / n < 0.56, 'jelly share');
+  assert.ok(finishes[3] > 0 && finishes[4] > 0, 'gold and holo both occur');
 });
 
 test('localName is deterministic and draws from the lists', () => {
@@ -61,8 +116,54 @@ test('localName is deterministic and draws from the lists', () => {
   assert.deepEqual(localName({}, undefined), { name: '', tagline: '' });
 });
 
-test('tierOf returns a known tier', () => {
-  fc.assert(fc.property(recipeArb, (r) => assert.ok(['common', 'rare', 'legendary'].includes(tierOf(r)))));
+test('tierOf returns a known tier, and only gold or holo is legendary', () => {
+  fc.assert(fc.property(recipeArb, (r) => {
+    const tier = tierOf(r);
+    assert.ok(['common', 'rare', 'legendary'].includes(tier));
+    assert.equal(tier === 'legendary', r.finish >= FIRST_LEGENDARY);
+  }));
+});
+
+test('cycleField: valid, touches only its field, and a full lap returns to the start', () => {
+  const FIELDS_CYCLED = ['palette', 'eye', 'finish', 'accessory', 'mood'];
+  fc.assert(fc.property(pickableArb, fc.constantFrom(...FIELDS_CYCLED), fc.constantFrom(1, -1), (r, field, dir) => {
+    const next = cycleField(r, field, dir);
+    assert.ok(isValidRecipe(next));
+    for (const [k] of FIELDS) {
+      if (k === field) continue;
+      assert.equal(next[k], r[k], `${field} changed ${k}`);
+    }
+    if (field === 'eye') assert.equal(eyeLevelOf(next.eye), eyeLevelOf(r.eye), 'eye cycling keeps the intensity');
+    assert.notDeepEqual(next, r);
+    // there and back
+    assert.deepEqual(cycleField(next, field, -dir), r);
+    // a full lap
+    const laps = field === 'eye' ? EYE_COLORS.length : field === 'finish' ? PICKABLE_FINISHES : size(field);
+    let x = r;
+    for (let i = 0; i < laps; i++) x = cycleField(x, field, dir);
+    assert.deepEqual(x, r);
+  }));
+});
+
+test('cycleField never changes the kind and never lands on a legendary finish', () => {
+  fc.assert(fc.property(recipeArb, fc.constantFrom(1, -1), (r, dir) => {
+    assert.equal(cycleField(r, 'kind', dir).kind, r.kind);
+    assert.ok(cycleField(r, 'finish', dir).finish < PICKABLE_FINISHES);
+  }));
+  assert.deepEqual(cycleField({ ...DEFAULT, finish: 4 }, 'finish', 1).finish, 0);
+  assert.deepEqual(cycleField({ ...DEFAULT, finish: 3 }, 'finish', -1).finish, PICKABLE_FINISHES - 1);
+});
+
+test('surprise: keeps kind and mood, never legendary, always changes something, deterministic for one rng', () => {
+  fc.assert(fc.property(recipeArb, fc.integer({ min: 0, max: 2 ** 31 }), (r, seed) => {
+    const out = surprise(r, mulberry32(seed));
+    assert.ok(isValidRecipe(out));
+    assert.equal(out.kind, r.kind);
+    assert.equal(out.mood, r.mood);
+    assert.ok(out.finish < PICKABLE_FINISHES);
+    assert.notEqual(encode(out), encode(r));
+    assert.deepEqual(out, surprise(r, mulberry32(seed)));
+  }), { numRuns: 300 });
 });
 
 test('base32 matches the RFC 4648 vectors (no padding)', () => {
@@ -99,7 +200,7 @@ test('check code: changing any single trait field, or the serial, or the secret 
 
 test('canonical and signCheck reject invalid input without throwing', async () => {
   assert.equal(canonical(-1, { ...sanitize(null) }), null);
-  assert.equal(canonical(1, { head: 9 }), null);
+  assert.equal(canonical(1, { kind: 9 }), null);
   assert.equal(await signCheck(SECRET, 10000, sanitize(null)), null);
   assert.equal(await signCheck('', 1, sanitize(null)), null);
 });
@@ -141,4 +242,28 @@ test('i18n: zh and en have identical key sets and equal word-list lengths', () =
   for (const kind of KINDS) {
     for (const part of ['pre', 'suf']) assert.ok(STR.zh[`name.${part}.${kind}`], `name.${part}.${kind}`);
   }
+});
+
+test('i18n: every lab option, finish, mood, category and dissect line has copy in both languages', () => {
+  const need = [];
+  KINDS.forEach((k) => {
+    need.push(`build.kind.${k}`, `land.sp.${k}`, `dx.spec.head.${k}`, `dx.spec.body.${k}`, `dx.spec.arms.${k}`);
+    PALETTES[k].forEach((_, i) => need.push(`pal.${k}.${i}`));
+    ACCESSORIES[k].forEach((a, i) => need.push(i ? `acc.${k}.${i}` : 'acc.none', ...(i ? [`dx.spec.acc.${k}.${i}`] : [])));
+  });
+  ['gold', 'holo'].forEach((f) => need.push(`dx.spec.head.${f}`, `dx.spec.body.${f}`, `dx.spec.arms.${f}`));
+  EYE_COLORS.forEach((_, i) => need.push(`eye.c.${i}`));
+  EYE_LEVELS.forEach((_, i) => need.push(`eye.l.${i}`));
+  FINISHES.forEach((_, i) => need.push(`fin.${i}`));
+  MOODS.forEach((_, i) => need.push(`mood.${i}`));
+  need.push('fin.locked', 'eye.group.color', 'eye.group.level', 'dx.part.head', 'dx.part.body', 'dx.part.arms', 'dx.part.acc', 'dx.xray', 'dx.back', 'claim.kind',
+    'step.1', 'step.2', 'step.3', 'pick.title', 'pick.go', 'pick.summon', 'tool.undo', 'tool.surprise', 'tool.sound.on', 'tool.sound.off', 'lab.hint.diy', 'lab.specimen', 'lab.leverHint');
+  ['palette', 'eyes', 'finish', 'acc', 'mood', 'dissect'].forEach((c) => need.push(`cat.${c}`));
+  const missing = need.filter((k) => !STR.en[k] || !STR.zh[k]);
+  assert.deepEqual(missing, []);
+});
+
+test('i18n: no cross-kind copy is left in the lab (items, hats, head/body pickers)', () => {
+  const dead = Object.keys(STR.en).filter((k) => /^(build\.(tab|item|col|eye|face)\.|claim\.hat|dx\.spec\.held|dx\.part\.held)/.test(k));
+  assert.deepEqual(dead, []);
 });

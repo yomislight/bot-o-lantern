@@ -1,29 +1,68 @@
 // Bot-o-Lantern: pure data and logic. No DOM, no three.js, no Math.random, so node tests can import it.
-// recipe = { head, body, item, hat, color, eye, expr, finish }
+// One whole character per bot. recipe = { kind, palette, eye, finish, accessory, mood }
+//   kind       0 pumpkin, 1 ghost, 2 bat
+//   palette    0..5, index into PALETTES[kind] (0 keeps the original texture)
+//   eye        0..17 = glow colour (0..5) * 3 + intensity level (0..2)
+//   finish     0 jelly gloss, 1 vinyl matte, 2 glow in the dark, 3 gold, 4 holo (3 and 4 are legendary)
+//   accessory  0 none, 1..2 = the kind's own props (ACCESSORIES)
+//   mood       0 idle, 1 happy, 2 thinking, 3 sleepy, 4 startled
 
 export const KINDS = ['pumpkin', 'ghost', 'bat'];
 
+// Stage colour per kind (the lab backdrop, thumbnails, the cover card).
+export const STAGE = ['#E3D4F7', '#D3F0E4', '#FFDCC8'];
+
 // Field sizes: value count and bit width. Order is fixed (it defines the build code).
 export const FIELDS = [
-  ['head', 3, 2],
-  ['body', 3, 2],
-  ['item', 4, 4], // 0 none, 1..3 = held item that ships with pumpkin / ghost / bat
-  ['hat', 2, 1],
-  ['color', 8, 3],
-  ['eye', 8, 3],
-  ['expr', 4, 2],
-  ['finish', 4, 2], // 0 none; legendary shader finishes come from serials only (later task)
+  ['kind', 3, 2],
+  ['palette', 6, 3],
+  ['eye', 18, 5],
+  ['finish', 5, 3], // 3 and 4 only come from a summon or a serial, never from the build UI
+  ['accessory', 3, 2],
+  ['mood', 5, 3],
 ];
 
-// Main colours (index 0 keeps the part's own texture). Pumpkin Night family.
-export const MAIN_COLORS = ['#ffffff', '#ff7a1a', '#7d3cff', '#f4e3b0', '#8cff3a', '#4a3a78', '#d94a8c', '#4fb6c9'];
-// Eye-glow colours.
-export const EYE_COLORS = ['#8cff3a', '#ff7a1a', '#7d3cff', '#f4e3b0', '#ff3a5a', '#4fd8ff', '#ffd23a', '#f2ece0'];
+// Curated palettes per kind. Index 0 keeps the original texture (hex is only the swatch colour).
+// The rest tint the head and body in the shader and keep the texture detail.
+export const PALETTES = {
+  pumpkin: [
+    { hex: '#F28A2E', orig: true }, { hex: '#FFB48A' }, { hex: '#E0568F' },
+    { hex: '#9B7BE8' }, { hex: '#52C9A0' }, { hex: '#4A3A78' },
+  ],
+  ghost: [
+    { hex: '#F4F1FA', orig: true }, { hex: '#7FD8B5' }, { hex: '#FF9EC4' },
+    { hex: '#7EB6FF' }, { hex: '#B59CF0' }, { hex: '#F6D56B' },
+  ],
+  bat: [
+    { hex: '#6B4FA0', orig: true }, { hex: '#8B5CC8' }, { hex: '#FF8A6B' },
+    { hex: '#3FB5B0' }, { hex: '#E85C9A' }, { hex: '#5C6B8C' },
+  ],
+};
 
-export const DEFAULT = Object.freeze({ head: 0, body: 0, item: 0, hat: 0, color: 0, eye: 0, expr: 0, finish: 0 });
+// Eye glow colours and the three intensity levels.
+export const EYE_COLORS = ['#8CFF3A', '#FFB020', '#FF4F8B', '#4FD8FF', '#B07CFF', '#FFF4D6'];
+export const EYE_LEVELS = [0.55, 1, 1.6];
+export const eyeColorOf = (e) => Math.floor(e / 3);
+export const eyeLevelOf = (e) => e % 3;
+export const makeEye = (color, level) => color * 3 + level;
+
+export const FINISHES = ['jelly', 'vinyl', 'glow', 'gold', 'holo'];
+export const PICKABLE_FINISHES = 3; // the build UI offers 0..2 only
+export const FIRST_LEGENDARY = 3;
+
+// Procedural props per kind. Index = recipe.accessory.
+export const ACCESSORIES = {
+  pumpkin: ['none', 'leaf', 'bucket'],
+  ghost: ['none', 'bow', 'crown'],
+  bat: ['none', 'cape', 'fang'],
+};
+
+export const MOODS = ['idle', 'happy', 'thinking', 'sleepy', 'startled'];
+
+export const DEFAULT = Object.freeze({ kind: 0, palette: 0, eye: 1, finish: 0, accessory: 0, mood: 0 });
 
 export const SERIAL_MAX = 9999;
-const VERSION = 1;
+const VERSION = 2; // 1 was the head/body/item recipe; old codes decode to null
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 export function isValidRecipe(r) {
@@ -33,10 +72,13 @@ export function isValidRecipe(r) {
 
 // Always returns a valid recipe (invalid input yields DEFAULT, never throws).
 export function sanitize(r) {
-  return isValidRecipe(r) ? { ...r } : { ...DEFAULT };
+  if (!isValidRecipe(r)) return { ...DEFAULT };
+  const out = {};
+  for (const [k] of FIELDS) out[k] = r[k];
+  return out;
 }
 
-// 4-bit check over the 22 header+field bits.
+// 4-bit check over the header+field bits.
 function check4(bits) {
   let a = 5;
   for (let i = 0; i < bits.length; i++) a = (a * 31 + bits[i] * (i + 7)) & 0xffff;
@@ -45,7 +87,7 @@ function check4(bits) {
 
 const pushBits = (out, v, w) => { for (let i = w - 1; i >= 0; i--) out.push((v >> i) & 1); };
 
-// Build code: 3-bit version + 19 field bits + 4-bit check = 26 bits, padded to 36, six base64url chars.
+// Build code: 3-bit version + 18 field bits + 4-bit check = 25 bits, padded to 36, six base64url chars.
 export function encode(recipe) {
   const r = sanitize(recipe);
   const bits = [];
@@ -101,33 +143,59 @@ export function validSerial(s) {
   return Number.isInteger(s) && s >= 0 && s <= SERIAL_MAX;
 }
 
-// Stub for the vertical slice: pumpkin-only tables (heads/bodies/items fixed to pumpkin).
-// Full weighted tables, tiers and finishes arrive in task 20.
+// Cumulative finish odds for a serial: jelly 50%, vinyl 28%, glow 14%, gold 4%, holo 4%. Legendary = gold or holo (8%).
+export const FINISH_CUTS = [0.5, 0.78, 0.92, 0.96];
+
+// A serial maps to a full recipe, deterministically (seeded PRNG, fixed draw order).
 export function traits(serial) {
   const s = validSerial(serial) ? serial : 0;
   const rnd = mulberry32((Math.imul(s + 1, 2654435761) ^ SALT) >>> 0);
   const pick = (n) => Math.min(n - 1, Math.floor(rnd() * n));
-  return {
-    head: 0,
-    body: 0,
-    item: rnd() < 0.5 ? 0 : 1,
-    hat: rnd() < 0.2 ? 1 : 0,
-    color: pick(8),
-    eye: pick(8),
-    expr: pick(4),
-    finish: 0,
-  };
+  const kind = pick(3);
+  const palette = pick(6);
+  const eye = pick(18);
+  const f = rnd();
+  const finish = f < FINISH_CUTS[0] ? 0 : f < FINISH_CUTS[1] ? 1 : f < FINISH_CUTS[2] ? 2 : f < FINISH_CUTS[3] ? 3 : 4;
+  const accessory = pick(3);
+  const mood = pick(5);
+  return { kind, palette, eye, finish, accessory, mood };
 }
 
 export const pad4 = (n) => String(n).padStart(4, '0');
 
-// ---------- tier (stub until task 20 brings the weighted tables) ----------
+// ---------- tier: legendary = gold or holo finish; rare = three or more uncommon picks ----------
 export const TIERS = ['common', 'rare', 'legendary'];
+export const isLegendary = (recipe) => sanitize(recipe).finish >= FIRST_LEGENDARY;
 export function tierOf(recipe) {
   const r = sanitize(recipe);
-  if (r.finish > 0) return 'legendary';
-  const rare = [[5, 6, 7].includes(r.color), [4, 5, 6].includes(r.eye), r.item > 0, r.hat === 1].filter(Boolean).length;
-  return rare >= 2 ? 'rare' : 'common';
+  if (r.finish >= FIRST_LEGENDARY) return 'legendary';
+  const pts = (r.palette >= 4 ? 1 : 0) + (eyeColorOf(r.eye) >= 4 ? 1 : 0) + (eyeLevelOf(r.eye) === 2 ? 1 : 0) + (r.finish === 2 ? 1 : 0) + (r.accessory > 0 ? 1 : 0);
+  return pts >= 3 ? 'rare' : 'common';
+}
+
+// ---------- lab helpers (pure, so the keyboard and Surprise me behaviour is testable) ----------
+// Next or previous option of one field. Kind is never cycled here (it is chosen in step 1).
+// Eyes cycle the glow colour and keep the intensity. Finish cycles the three pickable finishes only.
+export function cycleField(recipe, field, dir = 1) {
+  const r = sanitize(recipe);
+  const d = dir < 0 ? -1 : 1;
+  const wrap = (v, n) => (((v + d) % n) + n) % n;
+  if (field === 'eye') r.eye = makeEye(wrap(eyeColorOf(r.eye), EYE_COLORS.length), eyeLevelOf(r.eye));
+  else if (field === 'finish') r.finish = r.finish >= PICKABLE_FINISHES ? (d > 0 ? 0 : PICKABLE_FINISHES - 1) : wrap(r.finish, PICKABLE_FINISHES);
+  else if (field === 'palette' || field === 'accessory' || field === 'mood') {
+    const n = FIELDS.find(([k]) => k === field)[1];
+    r[field] = wrap(r[field], n);
+  }
+  return r;
+}
+
+// Randomises palette, eye, finish (never legendary) and accessory; keeps kind and mood. Always differs from the input.
+export function surprise(recipe, rnd) {
+  const r = sanitize(recipe);
+  const pick = (n) => Math.min(n - 1, Math.floor(rnd() * n));
+  const out = { ...r, palette: pick(6), eye: pick(18), finish: pick(PICKABLE_FINISHES), accessory: pick(3) };
+  if (FIELDS.every(([k]) => out[k] === r[k])) out.palette = (out.palette + 1) % 6;
+  return out;
 }
 
 // ---------- name and tagline (deterministic from the recipe, no Math.random) ----------
@@ -136,7 +204,7 @@ function hashStr(str) {
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;
 }
-// lists = { pre: [..], suf: [..], tag: [..], sep: '' | ' ' } for the head kind and language.
+// lists = { pre: [..], suf: [..], tag: [..], sep: '' | ' ' } for the kind and language.
 // build.js reads them from i18n (`name.*`), so this file stays free of copy.
 export function localName(recipe, lists) {
   const r = sanitize(recipe);
@@ -179,7 +247,7 @@ const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 // Fixed field order, version-prefixed. Returns null for an invalid serial or recipe.
 export function canonical(serial, recipe) {
   if (!validSerial(serial) || !isValidRecipe(recipe)) return null;
-  return ['bol1', serial, ...FIELDS.map(([k]) => recipe[k])].join('|');
+  return ['bol2', serial, ...FIELDS.map(([k]) => recipe[k])].join('|');
 }
 
 // RFC 4648 base32 without padding.

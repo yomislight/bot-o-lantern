@@ -1,21 +1,25 @@
-// Bot-o-Lantern lab UI: pickers, lever, status, claim screen, share view. Scene logic lives in workshop.js.
-import { t, applyLang, getLang } from './i18n.js?v=9';
-import { createWorkshop } from './workshop.js?v=6';
-import { KINDS, MAIN_COLORS, EYE_COLORS, sanitize, pad4, resolveBot, localName, tierOf } from './bots.js?v=2';
-import { savePng, copyText, drawCover, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=1';
+// Bot-o-Lantern lab UI. Step 1: pick a character. Step 2: DIY inside it. Step 3: lever, wake, claim.
+// Scene logic lives in workshop.js. Option changes here only write uniforms and swap material references there.
+import { t, applyLang, getLang } from './i18n.js?v=10';
+import { createWorkshop } from './workshop.js?v=7';
+import { KINDS, STAGE, ACCESSORIES, PALETTES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye } from './bots.js?v=3';
+import { savePng, copyText, drawCover, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=2';
 
 const $ = (s) => document.querySelector(s);
-const live = $('#live'), loader = $('#loader'), leverBtn = $('#lever'), dock = $('#dock'), claimEl = $('#claim');
+const $$ = (s) => [...document.querySelectorAll(s)];
+const live = $('#live'), loader = $('#loader'), leverBtn = $('#lever'), leverWrap = $('#leverWrap'), dock = $('#dock'), claimEl = $('#claim');
+const pickEl = $('#pick'), statusEl = $('#labStatus'), specEl = $('#spec'), hintEl = $('#labHint'), zapEl = $('#zap');
+const rmq = matchMedia('(prefers-reduced-motion: reduce)');
 const announce = (msg) => { live.textContent = ''; setTimeout(() => { live.textContent = msg; }, 30); };
 
-// Tabs: [id, recipe field, option count, label key builder, swatch colours]
-const TABS = [
-  ['head', 'head', 3, (i) => 'build.kind.' + KINDS[i], null],
-  ['body', 'body', 3, (i) => 'build.kind.' + KINDS[i], null],
-  ['item', 'item', 4, (i) => 'build.item.' + i, null],
-  ['color', 'color', 8, (i) => 'build.col.' + i, MAIN_COLORS],
-  ['eye', 'eye', 8, (i) => 'build.eye.' + i, EYE_COLORS],
-  ['face', 'expr', 4, (i) => 'build.face.' + i, null],
+// DIY categories. Each has its own colour (active underline, selected border, dot). Keys 1-6 select them.
+const CATS = [
+  { id: 'palette', color: '#FF7EB6', label: 'cat.palette' },
+  { id: 'eyes', color: '#F2C230', label: 'cat.eyes' },
+  { id: 'finish', color: '#7B4FE0', label: 'cat.finish' },
+  { id: 'acc', color: '#3FBF6E', label: 'cat.acc' },
+  { id: 'mood', color: '#FF7A1A', label: 'cat.mood' },
+  { id: 'dissect', color: '#1E1630', label: 'cat.dissect' },
 ];
 
 // Share view: build.html#s=<serial> or #c=<build code>[&n=<serial>]. Malformed input falls back to the lab.
@@ -23,74 +27,183 @@ const hp = new URLSearchParams(location.hash.slice(1));
 const initial = resolveBot({ s: hp.get('s'), c: hp.get('c'), n: hp.get('n') });
 const SHARE = initial.kind !== 'default';
 const DESC0 = $('#metaDesc')?.content || '';
+document.body.classList.toggle('share', SHARE);
 
 let recipe = { ...initial.recipe };
-let ws = null, serial = null, powering = false, activeTab = 'head', claimed = null;
+let ws = null, step = SHARE ? 3 : 1, serial = SHARE ? initial.serial : null, fixedSerial = SHARE ? initial.serial : null;
+let powering = false, claimed = null, activeCat = 'palette', dissected = false, ghost = false, soundOn = false;
+const history = []; // recipes before each change, newest last (Undo)
 
-function buildDock() {
-  const tabs = $('#tabs'), panels = $('#panels');
-  TABS.forEach(([id, field, n, label, sw]) => {
-    const tab = document.createElement('button');
-    tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.id = 'tab-' + id; tab.dataset.tab = id;
-    tab.setAttribute('aria-controls', 'panel-' + id);
-    const ts = document.createElement('span'); ts.dataset.i18n = 'build.tab.' + id; tab.append(ts);
-    tabs.append(tab);
-    const panel = document.createElement('div');
-    panel.className = 'lab-panel'; panel.id = 'panel-' + id; panel.setAttribute('role', 'tabpanel');
-    panel.setAttribute('aria-labelledby', 'tab-' + id);
-    for (let i = 0; i < n; i++) {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'chip'; b.dataset.field = field; b.dataset.v = String(i);
-      const dot = document.createElement('i');
-      if (sw) dot.style.setProperty('--c', sw[i]);
-      if (sw === MAIN_COLORS && i === 0) dot.className = 'orig';
-      if (!sw) dot.hidden = true;
-      const sp = document.createElement('span'); sp.dataset.label = label(i);
-      b.append(dot, sp);
-      panel.append(b);
-    }
-    panels.append(panel);
-  });
-  tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab, true); });
-  tabs.addEventListener('keydown', (e) => {
-    const k = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (!k) return;
-    const i = TABS.findIndex((x) => x[0] === activeTab);
-    showTab(TABS[(i + k + TABS.length) % TABS.length][0], true);
-    e.preventDefault();
-  });
-  panels.addEventListener('click', (e) => {
-    const b = e.target.closest('.chip');
-    if (!b) return;
-    recipe = { ...recipe, [b.dataset.field]: Number(b.dataset.v) };
-    ws?.setRecipe(recipe);
-    refreshChips();
-    announce(t('lab.changed').replace('{what}', b.querySelector('span').textContent));
-  });
+// ---------- sound: off by default, three tiny WebAudio blips ----------
+const sfx = (() => {
+  let ctx = null;
+  const ensure = () => {
+    if (ctx === null) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { ctx = false; } }
+    if (ctx && ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  };
+  const tone = (f0, f1, dur, type, gain) => {
+    if (!soundOn) return;
+    const c = ensure();
+    if (!c) return;
+    const o = c.createOscillator(), g = c.createGain(), now = c.currentTime;
+    o.type = type;
+    o.frequency.setValueAtTime(f0, now); o.frequency.exponentialRampToValueAtTime(f1, now + dur);
+    g.gain.setValueAtTime(gain, now); g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    o.connect(g).connect(c.destination);
+    o.start(now); o.stop(now + dur + 0.02);
+  };
+  return {
+    click: () => tone(520, 380, 0.06, 'triangle', 0.08),
+    stitch: () => tone(300, 720, 0.12, 'square', 0.035),
+    zap: () => tone(900, 60, 0.45, 'sawtooth', 0.06),
+    arm: () => { if (soundOn) ensure(); },
+  };
+})();
+
+// ---------- backdrop and steps ----------
+function setBackdrop(k) {
+  $$('.bd').forEach((b) => b.classList.toggle('on', Number(b.dataset.k) === k));
+  document.body.dataset.kind = k >= 0 ? KINDS[k] : '';
 }
-
-function showTab(id, focus) {
-  activeTab = id;
-  document.querySelectorAll('[data-tab]').forEach((b) => {
-    const on = b.dataset.tab === id;
-    b.setAttribute('aria-selected', on);
-    b.tabIndex = on ? 0 : -1;
-    if (on && focus) b.focus();
+function go(n) {
+  step = n;
+  document.body.dataset.step = String(n);
+  ws?.setPaused(n === 1);
+  syncUI();
+}
+function syncUI() {
+  pickEl.hidden = step !== 1 || SHARE;
+  dock.hidden = step !== 2 || SHARE;
+  leverWrap.hidden = step !== 2 || SHARE;
+  statusEl.hidden = step === 1 || !!claimed || SHARE;
+  claimEl.hidden = !claimed;
+  $$('#steps [data-step]').forEach((b) => {
+    const n = Number(b.dataset.step);
+    b.setAttribute('aria-current', n === step ? 'step' : 'false');
+    b.setAttribute('aria-disabled', String(!(n === 1 && step === 2)));
   });
-  document.querySelectorAll('.lab-panel').forEach((p) => { p.hidden = p.id !== 'panel-' + id; });
   measureDock();
 }
 
-function refreshLabels() {
-  document.querySelectorAll('[data-label]').forEach((s) => { s.textContent = t(s.dataset.label); });
-  renderState();
+// ---------- the DIY dock ----------
+function chip(o) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'chip'; b.dataset.field = o.field; b.dataset.v = String(o.v);
+  if (o.sw) { const d = document.createElement('i'); d.className = 'sw' + (o.orig ? ' orig' : ''); d.style.setProperty('--sw', o.sw); d.setAttribute('aria-hidden', 'true'); b.append(d); }
+  const s = document.createElement('span'); s.textContent = t(o.label); b.append(s);
+  if (o.locked) { b.disabled = true; const n = document.createElement('small'); n.textContent = t('fin.locked'); b.append(n); }
+  return b;
 }
-function refreshChips() {
-  document.querySelectorAll('.chip').forEach((b) => b.setAttribute('aria-pressed', recipe[b.dataset.field] === Number(b.dataset.v)));
+function group(titleKey, chips) {
+  const g = document.createElement('div'); g.className = 'grp';
+  if (titleKey) { const l = document.createElement('span'); l.className = 'grp-l'; l.textContent = t(titleKey); g.append(l); }
+  const row = document.createElement('div'); row.className = 'opts'; row.append(...chips);
+  g.append(row);
+  return g;
 }
-function renderState() {
-  $('#labState').textContent = powering ? t('lab.powering') : serial === null ? t('lab.asleep') : 'Bot-o-Lantern #' + pad4(serial);
-  $('#labHint').hidden = serial !== null || powering;
+function fillPanel(cat, panel) {
+  const kind = KINDS[recipe.kind];
+  if (cat === 'palette') panel.append(group(null, PALETTES[kind].map((p, i) => chip({ field: 'palette', v: i, label: `pal.${kind}.${i}`, sw: p.hex, orig: p.orig }))));
+  else if (cat === 'eyes') {
+    panel.append(group('eye.group.color', EYE_COLORS.map((c, i) => chip({ field: 'eyeC', v: i, label: 'eye.c.' + i, sw: c }))));
+    panel.append(group('eye.group.level', [0, 1, 2].map((i) => chip({ field: 'eyeL', v: i, label: 'eye.l.' + i }))));
+  } else if (cat === 'finish') {
+    const items = [0, 1, 2].map((i) => chip({ field: 'finish', v: i, label: 'fin.' + i }));
+    [3, 4].forEach((i) => items.push(chip({ field: 'finish', v: i, label: 'fin.' + i, locked: true })));
+    panel.append(group(null, items));
+  } else if (cat === 'acc') {
+    panel.append(group(null, ACCESSORIES[kind].map((a, i) => chip({ field: 'accessory', v: i, label: i ? `acc.${kind}.${i}` : 'acc.none' }))));
+  } else if (cat === 'mood') {
+    panel.append(group(null, [0, 1, 2, 3, 4].map((i) => chip({ field: 'mood', v: i, label: 'mood.' + i }))));
+  } else {
+    const ray = document.createElement('button'); ray.type = 'button'; ray.className = 'chip'; ray.id = 'dxRay'; ray.setAttribute('aria-pressed', String(ghost));
+    const rs = document.createElement('span'); rs.textContent = t('dx.xray'); ray.append(rs);
+    const back = document.createElement('button'); back.type = 'button'; back.className = 'chip'; back.id = 'dxBack';
+    const bs = document.createElement('span'); bs.textContent = t('dx.back'); back.append(bs);
+    panel.append(group(null, [ray, back]));
+  }
+}
+function renderDock() {
+  const tabs = $('#tabs'), panels = $('#panels');
+  tabs.replaceChildren(); panels.replaceChildren();
+  CATS.forEach((c, i) => {
+    const tab = document.createElement('button');
+    tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.id = 'tab-' + c.id; tab.dataset.cat = c.id;
+    tab.setAttribute('aria-controls', 'panel-' + c.id); tab.style.setProperty('--c', c.color);
+    const dot = document.createElement('i'); dot.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span'); label.textContent = t(c.label);
+    const key = document.createElement('kbd'); key.textContent = String(i + 1); key.setAttribute('aria-hidden', 'true');
+    tab.append(dot, label, key);
+    tabs.append(tab);
+    const panel = document.createElement('div');
+    panel.className = 'lab-panel'; panel.id = 'panel-' + c.id; panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', 'tab-' + c.id); panel.style.setProperty('--c', c.color);
+    fillPanel(c.id, panel);
+    panels.append(panel);
+  });
+  showTab(activeCat, false);
+  refreshSel();
+}
+function showTab(id, focus) {
+  activeCat = id;
+  $$('#tabs [data-cat]').forEach((b) => {
+    const on = b.dataset.cat === id;
+    b.setAttribute('aria-selected', String(on));
+    if (on && focus) b.focus();
+  });
+  $$('.lab-panel').forEach((p) => { p.hidden = p.id !== 'panel-' + id; });
+  if (ws && step === 2) setDissect(id === 'dissect', true);
+  measureDock();
+}
+function refreshSel() {
+  const cur = { palette: recipe.palette, eyeC: eyeColorOf(recipe.eye), eyeL: eyeLevelOf(recipe.eye), finish: recipe.finish, accessory: recipe.accessory, mood: recipe.mood };
+  $$('#panels .chip[data-field]').forEach((b) => b.setAttribute('aria-pressed', String(cur[b.dataset.field] === Number(b.dataset.v))));
+  $('#undo').disabled = history.length === 0;
+}
+
+// A change: remember the old recipe for Undo, push the new one to the scene (uniform write or material swap only).
+function commit(next) {
+  const r = sanitize(next);
+  if (encode(r) === encode(recipe)) return false;
+  history.push(recipe);
+  if (history.length > 50) history.shift();
+  recipe = r;
+  ws?.setRecipe(recipe);
+  refreshSel(); updateSpec();
+  return true;
+}
+function applyChange(field, v) {
+  const r = { ...recipe };
+  if (field === 'eyeC') r.eye = makeEye(v, eyeLevelOf(recipe.eye));
+  else if (field === 'eyeL') r.eye = makeEye(eyeColorOf(recipe.eye), v);
+  else r[field] = v;
+  return commit(r);
+}
+function undo() {
+  if (!history.length) { announce(t('lab.nothing')); return; }
+  recipe = history.pop();
+  ws?.setRecipe(recipe);
+  refreshSel(); updateSpec();
+  announce(t('lab.undone'));
+}
+function surpriseMe() {
+  if (!ws || step !== 2) return;
+  if (commit(surprise(recipe, Math.random))) { ws.pulse(); announce(t('lab.shuffled')); }
+}
+function arrow(dir) {
+  if (activeCat === 'dissect') { setGhost(dir > 0); return; }
+  const field = { palette: 'palette', eyes: 'eye', finish: 'finish', acc: 'accessory', mood: 'mood' }[activeCat];
+  sfx.click();
+  commit(cycleField(recipe, field, dir));
+}
+
+// ---------- status ----------
+function updateSpec() {
+  const tier = tierOf(recipe);
+  specEl.textContent = `${t('lab.specimen')} #${serial === null ? '----' : pad4(serial)} · ${t('claim.tier.' + tier)}`;
+  specEl.dataset.tier = tier;
+  hintEl.textContent = powering ? t('lab.powering') : t('lab.hint.diy');
 }
 
 // Build mode: the next free serial for this browser, kept in localStorage.
@@ -112,48 +225,74 @@ function measureDock() {
   applyInsets();
 }
 
-function pull() {
-  if (ws && !powering) { setDissect(false, true); ws.powerOn(); }
-}
-
-// ---------- dissect: parts float apart with labels; click the bot, the control or press Esc to reassemble ----------
-const dxCtl = $('#dxCtl'), dxBtn = $('#dissect'), dxRay = $('#dxray');
-let dissected = false, ghost = false;
+// ---------- dissect: a category of its own. Parts float apart with white label cards; Ghost Vision sees through the shell ----------
 function setGhost(on) {
   ghost = on;
   ws?.setXray(on ? 1 : 0);
-  dxRay.setAttribute('aria-pressed', on);
+  $('#dxRay')?.setAttribute('aria-pressed', String(on));
 }
 function setDissect(on, quiet) {
   if (!ws || on === dissected) return;
   dissected = on;
   ws.exploded(on ? 1 : 0);
-  dxBtn.setAttribute('aria-pressed', on);
-  const label = dxBtn.querySelector('span');
-  label.dataset.i18n = on ? 'dx.back' : 'dx.btn';
-  label.textContent = t(label.dataset.i18n);
-  dxRay.hidden = !on;
   if (!on) setGhost(false);
   if (!quiet) announce(t(on ? 'dx.live.on' : 'dx.live.off'));
+}
+
+// ---------- step 1 and 3 actions ----------
+function toStep1() {
+  setDissect(false, true);
+  setBackdrop(-1);
+  go(1);
+  pickEl.querySelector('.pick-card')?.focus({ preventScroll: true });
+}
+function chooseKind(k) {
+  if (!ws) return;
+  history.length = 0;
+  serial = null; fixedSerial = null;
+  recipe = { ...DEFAULT, kind: k };
+  activeCat = 'palette';
+  setBackdrop(k);
+  go(2);
+  ws.setRecipe(recipe, { animate: true });
+  renderDock(); updateSpec();
+  announce(t('build.kind.' + KINDS[k]));
+}
+function summon() {
+  if (!ws) return;
+  const n = 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9999);
+  fixedSerial = n; serial = n; history.length = 0;
+  recipe = traits(n);
+  setBackdrop(recipe.kind);
+  go(3);
+  ws.setRecipe(recipe, { animate: false });
+  renderDock(); updateSpec();
+  announce(t('lab.summoned').replace('{n}', pad4(n)));
+  setTimeout(() => { if (step === 3 && !claimed && !powering) pull(); }, rmq.matches ? 100 : 500);
+}
+function pull() {
+  if (!ws || powering || claimed) return;
+  setDissect(false, true);
+  if (step !== 3) go(3);
+  ws.powerOn();
 }
 
 // ---------- claim screen ----------
 const splitList = (k) => t(k).split('|');
 function botInfo(rec) {
   const r = sanitize(rec);
-  const kind = KINDS[r.head];
+  const kind = KINDS[r.kind];
   const { name, tagline } = localName(r, { pre: splitList('name.pre.' + kind), suf: splitList('name.suf.' + kind), tag: splitList('name.tag'), sep: getLang() === 'en' ? ' ' : '' });
   const tier = tierOf(r);
-  const traits = [
-    [t('build.tab.head'), t('build.kind.' + KINDS[r.head])],
-    [t('build.tab.body'), t('build.kind.' + KINDS[r.body])],
-    [t('build.tab.item'), t('build.item.' + r.item)],
-    [t('build.tab.color'), t('build.col.' + r.color)],
-    [t('build.tab.eye'), t('build.eye.' + r.eye)],
-    [t('build.tab.face'), t('build.face.' + r.expr)],
-    [t('claim.hat'), t('claim.hat.' + r.hat)],
+  const traitsList = [
+    [t('claim.kind'), t('build.kind.' + kind)],
+    [t('cat.palette'), t(`pal.${kind}.${r.palette}`)],
+    [t('cat.eyes'), t('eye.c.' + eyeColorOf(r.eye)) + ', ' + t('eye.l.' + eyeLevelOf(r.eye))],
+    [t('cat.finish'), t('fin.' + r.finish)],
+    [t('cat.acc'), r.accessory ? t(`acc.${kind}.${r.accessory}`) : t('acc.none')],
+    [t('cat.mood'), t('mood.' + r.mood)],
   ];
-  return { name, tagline, tier, tierLabel: t('claim.tier.' + tier), traits };
+  return { name, tagline, tier, tierLabel: t('claim.tier.' + tier), traits: traitsList };
 }
 const serialText = (n) => (n === null || n === undefined ? 'Bot-o-Lantern' : 'Bot-o-Lantern #' + pad4(n));
 
@@ -209,21 +348,24 @@ function enterClaim(n, rec) {
   if (c.serial !== null) {
     c.checkP = fetchCheck(c.serial, c.recipe).then((v) => { c.check = v; if (claimed === c) renderCheck(); return v; });
   } else c.checkP = Promise.resolve(null);
-  claimEl.hidden = false; dock.hidden = true; leverBtn.hidden = true; dxCtl.hidden = true; $('.lab-status').hidden = true;
   $('#claimNote').textContent = '';
+  ws.setLeverEnabled(false);
+  syncUI();
   renderClaim(); updateMeta();
   ws.claim(true);
-  measureDock();
   const name = $('#claimName');
   name.tabIndex = -1; name.focus({ preventScroll: true });
-  announce(t('claim.ready').replace('{name}', botInfo(c.recipe).name));
+  const info = botInfo(c.recipe);
+  if (info.tier === 'legendary') ws.pulse();
+  announce(t('claim.ready').replace('{name}', info.name));
 }
 
 function exitClaim() {
-  claimed = null; serial = null;
-  claimEl.hidden = true; dock.hidden = false; leverBtn.hidden = false; dxCtl.hidden = false; $('.lab-status').hidden = false;
+  claimed = null; serial = null; fixedSerial = null;
   ws.claim(false);
-  renderState(); updateMeta(); measureDock();
+  ws.setLeverEnabled(true);
+  go(2);
+  renderDock(); updateSpec(); updateMeta();
   leverBtn.focus({ preventScroll: true });
 }
 
@@ -239,7 +381,7 @@ async function act(a) {
       const info = botInfo(c.recipe);
       const avatar = ws.snapshot(1024);
       const check = await c.checkP;
-      const cv = await drawCover({ avatar, serialText: serialText(c.serial), name: info.name, tagline: info.tagline, tier: info.tier, tierLabel: info.tierLabel, traits: info.traits.slice(2, 7), check, checkLabel: t('claim.check') });
+      const cv = await drawCover({ avatar, stage: STAGE[c.recipe.kind], serialText: serialText(c.serial), name: info.name, tagline: info.tagline, tier: info.tier, tierLabel: info.tierLabel, traits: info.traits, check, checkLabel: t('claim.check') });
       report(await savePng(cv, `bot-o-lantern-${tag}-card.png`), t('claim.cover'));
     } else if (a === 'link' || a === 'embed') {
       const text = a === 'link' ? shareUrl(c.recipe, c.serial) : embedSnippet(c.recipe);
@@ -255,47 +397,110 @@ function report(res, what) {
   say(res === 'saved' ? t('claim.saved').replace('{what}', what) : res === 'tab' ? t('claim.tab') : t('claim.failed'));
 }
 
-async function boot() {
-  buildDock();
-  showTab('head');
-  applyLang();
-  refreshLabels(); refreshChips();
-  document.addEventListener('langchange', () => { refreshLabels(); renderClaim(); updateMeta(); });
-  new ResizeObserver(measureDock).observe(dock);
-  new ResizeObserver(applyInsets).observe(claimEl);
-  matchMedia('(max-width:900px)').addEventListener('change', applyInsets);
-  leverBtn.addEventListener('click', pull);
-  $('.claim-actions').addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) act(b.dataset.act); });
-  $('#editBtn').addEventListener('click', exitClaim);
-  if (SHARE) {
-    dock.hidden = true; leverBtn.hidden = true; dxCtl.hidden = true; $('.lab-status').hidden = true;
-    $('#editBtn').hidden = true; $('#makeBtn').hidden = false;
+// ---------- keyboard: 1-6 categories, arrows cycle options, Space = lever, R = surprise, Z = undo ----------
+document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || SHARE) return;
+  const tag = e.target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  const k = e.key;
+  if (step === 1) {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && k >= '1' && k <= '3') { e.preventDefault(); chooseKind(Number(k) - 1); }
+    return;
   }
+  if (step !== 2 || claimed) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && k.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (k >= '1' && k <= '6') { e.preventDefault(); showTab(CATS[Number(k) - 1].id, false); }
+  else if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); arrow(k === 'ArrowRight' ? 1 : -1); }
+  else if (k === 'r' || k === 'R') { e.preventDefault(); surpriseMe(); }
+  else if (k === 'z' || k === 'Z') { e.preventDefault(); undo(); }
+  else if (k === 'Escape' && activeCat === 'dissect') showTab('palette', false);
+  else if ((k === ' ' || k === 'Spacebar') && tag !== 'BUTTON' && tag !== 'A') { e.preventDefault(); pull(); } // on a focused button, Space keeps its normal meaning
+});
+
+// ---------- boot ----------
+function buildThumbs() {
+  const cvs = ws.thumbnails(360);
+  $$('.pick-card .pc-img').forEach((host, i) => { cvs[i].setAttribute('aria-hidden', 'true'); host.replaceChildren(cvs[i]); });
+}
+
+async function boot() {
+  const t0 = performance.now();
+  applyLang();
+  renderDock();
+  syncUI();
   try {
-    ws = await createWorkshop($('#stage'), { onProgress: (p) => loader.style.setProperty('--p', p) });
+    // all three characters load and compile behind the intro; nothing is created or compiled after this
+    ws = await createWorkshop($('#stage'), { theme: 'lab', onProgress: (p) => loader.style.setProperty('--p', p) });
   } catch (err) {
     console.error(err);
     loader.querySelector('.label').textContent = t('lab.err');
     announce(t('lab.err'));
     return;
   }
+  document.addEventListener('langchange', () => { renderDock(); updateSpec(); renderClaim(); updateMeta(); syncUI(); });
   ws.events.addEventListener('phase', () => {
-    powering = true; leverBtn.disabled = true; dxBtn.disabled = true; renderState();
+    powering = true; leverBtn.disabled = true; updateSpec();
     setDissect(false, true);
+    if (step !== 3) go(3); // the 3D lever can fire from step 2 too
     announce(t('lab.powering'));
   });
   ws.events.addEventListener('wake', () => {
-    powering = false; serial = SHARE ? initial.serial : claimSerial(); leverBtn.disabled = false; dxBtn.disabled = false; renderState();
+    powering = false; leverBtn.disabled = false;
+    serial = SHARE ? initial.serial : (fixedSerial ?? claimSerial());
+    updateSpec();
     enterClaim(serial, recipe);
   });
+  ws.events.addEventListener('stitch', () => sfx.stitch());
+  ws.events.addEventListener('hop', () => sfx.click());
+  ws.events.addEventListener('strike', () => {
+    sfx.zap();
+    if (rmq.matches) return;
+    zapEl.classList.remove('on'); void zapEl.offsetWidth; zapEl.classList.add('on');
+  });
   ws.setLabels($('#dxLayer'));
-  dxBtn.addEventListener('click', () => setDissect(!dissected));
-  dxRay.addEventListener('click', () => setGhost(!ghost));
-  $('#stage').addEventListener('pointerdown', (e) => { if (dissected && e.target.tagName === 'CANVAS') setDissect(false); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dissected) setDissect(false); });
-  ws.setRecipe(sanitize(recipe));
-  measureDock();
-  leverBtn.disabled = false; dxBtn.disabled = false;
+
+  // controls
+  leverBtn.addEventListener('click', pull);
+  $('#panels').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip');
+    if (!b || b.disabled) return;
+    if (b.id === 'dxRay') { sfx.click(); setGhost(!ghost); return; }
+    if (b.id === 'dxBack') { sfx.click(); showTab('palette', false); return; }
+    if (!b.dataset.field) return;
+    sfx.click();
+    if (applyChange(b.dataset.field, Number(b.dataset.v))) announce(t('lab.changed').replace('{what}', b.querySelector('span').textContent));
+    if (e.detail > 0) b.blur(); // a mouse click hands Space back to the lever
+  });
+  $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-cat]'); if (b) { sfx.click(); showTab(b.dataset.cat, false); if (e.detail > 0) b.blur(); } });
+  $('#undo').addEventListener('click', (e) => { undo(); if (e.detail > 0) e.currentTarget.blur(); });
+  $('#surprise').addEventListener('click', (e) => { surpriseMe(); if (e.detail > 0) e.currentTarget.blur(); });
+  $('#sound').addEventListener('click', (e) => {
+    soundOn = !soundOn; sfx.arm();
+    e.currentTarget.setAttribute('aria-pressed', String(soundOn));
+    const l = $('#soundLabel'); l.dataset.i18n = soundOn ? 'tool.sound.on' : 'tool.sound.off'; l.textContent = t(l.dataset.i18n);
+    if (soundOn) sfx.click();
+    if (e.detail > 0) e.currentTarget.blur();
+  });
+  $('#pickGrid').addEventListener('click', (e) => { const c = e.target.closest('.pick-card'); if (c) chooseKind(Number(c.dataset.kind)); });
+  $('#summon').addEventListener('click', summon);
+  $('#steps').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b && Number(b.dataset.step) === 1 && step === 2) toStep1(); });
+  $('.claim-actions').addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) act(b.dataset.act); });
+  $('#editBtn').addEventListener('click', exitClaim);
+  new ResizeObserver(measureDock).observe(dock);
+  new ResizeObserver(applyInsets).observe(claimEl);
+  matchMedia('(max-width:900px)').addEventListener('change', applyInsets);
+
+  if (SHARE) {
+    $('#editBtn').hidden = true; $('#makeBtn').hidden = false;
+    setBackdrop(recipe.kind);
+  } else buildThumbs();
+  ws.setRecipe(sanitize(recipe), { animate: false });
+  updateSpec();
+  go(step);
+  leverBtn.disabled = false;
+  // lights stay off for at least 300 ms, then switch on
+  await new Promise((r) => setTimeout(r, Math.max(0, 300 - (performance.now() - t0))));
   loader.classList.add('done');
   if (SHARE) setTimeout(() => ws.powerOn(), 700);
 }
