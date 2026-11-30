@@ -1,3 +1,5 @@
+> **SUPERSEDED (2026-11-30).** Replaced by `.kiro/specs/bot-workshop/`. Only these carry over: Ghost Vision x-ray, lighting presets, heartbeat core, reduced motion, i18n zh/en. Everything else here is history; do not implement it.
+
 # Requirements — Haunted BT-4 "wow" features (proposal)
 
 Status: proposal, not implemented. Written 2026-11-30 21:xx JST. Deadline: 2026-12-04 07:00 JST (about 3 days 9 hours from now).
