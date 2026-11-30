@@ -48,3 +48,12 @@ working folder had no git history; this repo starts at the baseline commit.
 ## License
 
 MIT — see `LICENSE`.
+
+## Dated entry: 2026-11-30 (Bot-o-Lantern part library, Kiro)
+
+Appended; earlier entries unchanged.
+
+- **FLUX.1-schnell** concept images (`tools/asset-pipeline/source/pumpkin_concept.png`, `ghost_concept.png`, `bat_concept.png`). Model licence: Apache-2.0. Generated from our own prompts.
+- **TRELLIS.2** image-to-3D (MIT) via Hugging Face, applied to those concept images. Output: `tools/asset-pipeline/source/{pumpkin,ghost,bat}_trellis.glb`.
+- **`tools/asset-pipeline/split_bot.py`**: Blender script that splits each TRELLIS.2 output into head, body and held-item parts with sockets. Run headless by Claude Code. Output: `public/models/parts/pumpkin.glb`, `ghost.glb`, `bat.glb`, one GLB per kind (Draco).
+- **Not adopted (earlier experiments)**: a BT-4 costume made through the Blender MCP server, and a procedural sample bot (`tools/asset-pipeline/bot_sample_pumpkin.blend`). Neither ships in `public/`.

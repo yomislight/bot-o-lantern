@@ -1,0 +1,13 @@
+{
+  "name": "Brand and crypto-word scan",
+  "version": "1",
+  "description": "Scans the repo for third-party brand names and crypto vocabulary (R11). PROVENANCE.md is exempt.",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["public/**/*", "functions/**/*", "tools/**/*", "tests/**/*", "*.md", "*.toml", "*.sql"]
+  },
+  "then": {
+    "type": "runCommand",
+    "command": "node scripts/brand-scan.mjs"
+  }
+}

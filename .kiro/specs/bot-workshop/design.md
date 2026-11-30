@@ -14,12 +14,12 @@ index.html (landing) ─► build.html  lab: table → lever → claim
 Share view = `build.html#s=42` or `#c=<code>`, UI locked to the claim screen. BT-4 pages stay legacy. Extraction into `engine.js` only if under ~1 h; otherwise copy needed blocks.
 
 ## 2. Part library
-Pipeline: image-to-3D bot per kind → `tools/asset-pipeline/split_bot.py` (Blender) splits into `part_head` (hat socket on it), `part_body` (legs included) and, only if the arms are separate islands, `part_arm_L/R`. Held items are separate small parts. Sockets are empties: `sock_head`, `sock_arm_L/R` (if separate) on the body; `sock_hat`, `sock_eyes` on the head; `sock_hand` on the body or arm. Output `public/models/bots.glb` (Draco, < 4 MB total, node names `pumpkin_head`, `ghost_body`, …). Held items (candy bucket, wand, lantern, …) are small primitives in the same GLB with `userData.socket="sock_hand"`; `acc_hat` uses `sock_hat`. Each part has `userData.order` for the head pop-up reveal (§3). No fine teardown offsets.
+Pipeline: image-to-3D bot per kind → `tools/asset-pipeline/split_bot.py` (Blender) splits into `part_head` (hat socket on it), `part_body` (legs included) and, only if the arms are separate islands, `part_arm_L/R`. Held items are separate small parts. Sockets are empties: `socket_head`, `socket_back` on the body; `socket_hand_R` and `socket_hand_L` on the body or arm; `sock_hat` and `sock_eyes` on the head. Output one GLB per kind: `public/models/parts/pumpkin.glb`, `ghost.glb`, `bat.glb` (Draco, each < 4 MB). Nodes: `part_head`, `part_body`, optional `part_arm_L/R`, `part_held`. Held items (candy bucket, wand, lantern, …) are small primitives in the kind's GLB with `userData.socket="socket_hand_R"`; `acc_hat` uses `sock_hat`. Each part has `userData.order` for the head pop-up reveal (§3). No fine teardown offsets.
 Cross-kind swap: each body stores `neckScale` and each head `baseScale`; `assemble` fits head to `sock_head` by those values. No manual adjustment.
 Tint: `tint_main` and `tint_eye` materials. Main colour multiplies the base texture (kept near-white/grey in source). Eyes are separate emissive meshes where the split provides them, otherwise an emissive mask map.
 
 ## 3. Assembly and stitch
-`assemble(recipe)`: clone body → clone head to `sock_head` → arms/legs from the body kind → held item in `sock_hand` → hat in `sock_hat`. Colours cloned per bot. Swap disposes only the replaced clone.
+`assemble(recipe)`: clone body → clone head to `socket_head` → arms/legs from the body kind → held item in `socket_hand_R` → hat in `sock_hat`. Colours cloned per bot. Swap disposes only the replaced clone.
 Stitch animation (~0.5 s): the new part starts 0.25 m off its socket, scale 0.9, flies in with ease-out, then a seam ring (torus with a dashed stitch texture) pulses once at the socket and fades. Reduced motion: snap, no ring.
 
 ## 4. Lab flow

@@ -4,10 +4,10 @@ Model tags: **haiku** = simple edit, **sonnet** = 3D/engine/logic. Deadline 2026
 Order: vertical slice (pumpkin only) → other kinds → rarity and legendary shaders → stretch.
 
 ## Phase 0: setup (Nov 30 night)
-- [ ] 1. Steering `parts.md`: part/socket/material rules from design §2. `haiku` (R1)
-- [ ] 2. `.kiro/agents/blender-3d.json`. `haiku` (R12)
-- [ ] 3. Hooks `js-syntax.json`, `brand-scan.json`, `scripts/brand-scan.mjs`. `haiku` (R11, R12)
-- [ ] 4. Generate the pumpkin bot (image-to-3D), write `tools/asset-pipeline/split_bot.py`, split into head (hat socket), body (legs included), arms only if separate islands, and held items, with sockets; export `bots.glb` (pumpkin only), log in PROVENANCE (dated). `sonnet` (R1)
+- [x] 1. Steering `parts.md`: part/socket/material rules from design §2. `haiku` (R1)
+- [x] 2. `.kiro/agents/blender-3d.json`. `haiku` (R12)
+- [x] 3. Hooks `js-syntax.json`, `brand-scan.json`, `scripts/brand-scan.mjs`. `haiku` (R11, R12)
+- [x] 4. Generate the pumpkin bot (image-to-3D), write `tools/asset-pipeline/split_bot.py`, split into head (hat socket), body (legs included), arms only if separate islands, and held items, with sockets; export one GLB per kind (`public/models/parts/`), log in PROVENANCE (dated). `sonnet` (R1)
 
 ## Phase 1: vertical slice, pumpkin parts (Dec 1)
 - [ ] 5. `bots.js`: recipe, `DEFAULT`, encode/decode, `traits(serial)` stub with pumpkin-only tables. `sonnet` (R5)
@@ -41,7 +41,7 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 - [ ] 15g. Stretch: pomodoro 25/5 with in-window nudge. `haiku` (R14.5)
 
 ## Phase 2: other kinds (Dec 2)
-- [ ] 16. Generate ghost and bat bots, split, add to `bots.glb`, size < 4 MB, PROVENANCE entry. `sonnet` (R1)
+- [x] 16. Generate ghost and bat bots, split, export `public/models/parts/ghost.glb` and `bat.glb` (per kind), size < 4 MB, PROVENANCE entry. `sonnet` (R1)
 - [ ] 17. Cross-kind fit (neck/base scale), 3×3 head/body grid check. `sonnet` (R1.2)
 - [ ] 18. Held items (bucket + two more) and witch hat accessory. `sonnet` (R1.2)
 - [ ] 19. Ghost Vision and lighting presets in the lab (Teardown dropped). `sonnet` (R2.5)

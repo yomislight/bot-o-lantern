@@ -1,0 +1,13 @@
+{
+  "name": "JS syntax check",
+  "version": "1",
+  "description": "Runs node --check on every saved JavaScript file (ES modules).",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["public/**/*.js", "functions/**/*.js", "tests/**/*.mjs", "scripts/**/*.mjs"]
+  },
+  "then": {
+    "type": "runCommand",
+    "command": "node --experimental-default-type=module --check \"${file}\""
+  }
+}
