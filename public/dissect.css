@@ -1,0 +1,33 @@
+/* Dissect: leader-line labels (drawn by workshop.js) and the lab controls. Shared by index.html and build.html. */
+.dx-layer{position:fixed;inset:0;z-index:12;pointer-events:none;overflow:hidden}
+.dx-lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.dx-lines path{fill:none;stroke:var(--moon);stroke-width:1;opacity:.75}
+.dx-lines circle{fill:var(--moon);stroke:none}
+.dx-label{--dxw:236px;position:absolute;left:0;top:0;width:var(--dxw);display:grid;gap:3px;padding-top:8px;border-top:1px solid rgba(244,227,176,.75);opacity:0;will-change:transform,opacity}
+.dx-label[data-side="l"]{text-align:right}
+.dx-no{font-family:var(--wide);font-stretch:125%;font-size:10px;font-weight:600;letter-spacing:.16em;color:var(--accent)}
+.dx-name{font-family:var(--wide);font-stretch:118%;font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--moon)}
+.dx-spec{font-size:12.5px;line-height:1.5;color:rgba(242,236,224,.82)}
+
+/* lab controls (build.html) */
+.dx-ctl{position:fixed;right:40px;top:140px;z-index:15;display:grid;justify-items:end;gap:6px}
+.dx-btn{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 4px;font-family:var(--wide);font-stretch:125%;font-size:12px;font-weight:600;letter-spacing:.16em;text-transform:uppercase}
+.dx-btn .circ{width:44px;height:44px;border-color:var(--accent);color:var(--accent)}
+.dx-btn:hover:not(:disabled) .circ,.dx-btn[aria-pressed="true"] .circ{background:var(--accent);color:var(--on-accent)}
+.dx-btn:disabled{opacity:.45;cursor:default}
+.dx-sub{min-height:36px;padding:0 0 2px;font-weight:500;letter-spacing:.12em;border-bottom:1px solid var(--line);color:var(--mute)}
+.dx-sub[aria-pressed="true"]{border-color:var(--accent3);color:var(--accent3)}
+
+@media (max-width:900px){
+  .dx-ctl{right:16px;top:120px}
+  .dx-btn span{display:none}
+  .dx-sub span{display:inline}
+}
+@media (max-width:700px){
+  .dx-label{--dxw:128px}
+  .dx-name{font-size:10px;letter-spacing:.1em}
+  .dx-spec{font-size:11px;line-height:1.4}
+}
+@media (prefers-reduced-motion:reduce){
+  .dx-btn .circ{transition:none}
+}

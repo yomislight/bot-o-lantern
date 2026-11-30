@@ -1,0 +1,132 @@
+/* Bot-o-Lantern showcase (index.html). Tokens, .top, .mark, .lang, .label, .rule, .rail, .loader come from style.css.
+   Rules: no pills, no wash behind everything. Glow only on things that emit light, and that happens in WebGL. */
+html{background:#05030a}
+body[data-mode="landing"]{--lit:0;--sp:0;background:#05030a;background:color-mix(in srgb,#120a1c calc(var(--lit) * 100%),#05030a)}
+body[data-mode="landing"] #stage{pointer-events:none}
+body[data-mode="landing"] #stage canvas{touch-action:pan-y;cursor:default}
+.dx-layer{z-index:3}
+
+/* header: wordmark left, language and one text link right */
+.top-link{display:inline-flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--accent);color:var(--accent);font-family:var(--wide);font-stretch:125%;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;transition:color .2s,border-color .2s}
+.top-link:hover{color:var(--moon);border-color:var(--moon)}
+.top-link svg{width:13px;height:13px}
+.top-right{display:flex;align-items:center;gap:28px}
+
+/* right rail: chapter number and a hairline that fills with scroll */
+.prog{position:fixed;right:28px;top:50%;transform:translateY(-50%);z-index:20;display:flex;flex-direction:column;align-items:center;gap:12px;font-family:var(--wide);font-stretch:125%;font-size:10px;letter-spacing:.14em;color:var(--mute);pointer-events:none}
+.prog i{display:block;position:relative;width:1px;height:128px;background:var(--line)}
+.prog b{position:absolute;left:0;top:0;width:1px;height:100%;background:var(--accent);transform-origin:top;transform:scaleY(var(--sp))}
+.prog #progNo{color:var(--ink)}
+
+/* chapters: tall section, 100vh sticky frame inside, copy sits on one side and the bot on the other */
+.chap{position:relative;height:calc(var(--len, 200) * 1vh);pointer-events:none}
+.chap-in{position:sticky;top:0;height:100vh;height:100dvh;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;align-items:end;padding:0 96px 8vh}
+.chap .copy{position:relative;z-index:1;max-width:none;grid-row:1;pointer-events:none}
+.chap[data-side="l"] .copy{grid-column:1 / span 5}
+.chap[data-side="r"] .copy{grid-column:8 / span 5}
+.chap .copy a,.chap .copy button{pointer-events:auto}
+.num{position:absolute;top:13vh;left:96px;font-family:var(--wide);font-stretch:125%;font-weight:800;font-size:clamp(120px,19vw,300px);line-height:.8;letter-spacing:-.04em;color:transparent;-webkit-text-stroke:1px rgba(242,236,224,.2);pointer-events:none}
+.chap[data-side="r"] .num{left:auto;right:96px}
+
+.h1,.ch-title{font-family:var(--wide);font-weight:800;letter-spacing:-.015em;text-align:left}
+.h1{font-stretch:125%;margin-top:22px;font-size:clamp(46px,8.2vw,140px);line-height:.9}
+.ch-title{font-stretch:118%;margin-top:20px;font-weight:700;font-size:clamp(32px,4.4vw,70px);line-height:1}
+.sub,.ch-body{margin-top:22px;max-width:36ch;font-size:15.5px;line-height:1.75;color:rgba(242,236,224,.74)}
+.sub{font-size:clamp(16px,1.35vw,19px);max-width:34ch;color:rgba(244,227,176,.9)}
+
+/* rectangular buttons */
+.btn{display:inline-flex;align-items:center;gap:18px;min-height:56px;padding:0 26px;border:1px solid var(--accent);border-radius:0;color:var(--accent);font-family:var(--wide);font-stretch:125%;font-size:12px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;transition:background .2s,color .2s,border-color .2s}
+.btn svg{width:14px;height:14px}
+.btn:hover{background:var(--accent);color:var(--on-accent)}
+.btn-fill{background:var(--accent);color:var(--on-accent)}
+.btn-fill:hover{background:transparent;color:var(--accent)}
+.btn-line{min-height:48px;border-color:var(--line);color:var(--ink)}
+.btn-line:hover{background:transparent;border-color:var(--ink);color:var(--ink)}
+.btn-line[aria-pressed="true"]{border-color:var(--accent3);color:var(--accent3)}
+.actions{display:flex;align-items:center;flex-wrap:wrap;gap:22px;margin-top:34px}
+.fine{font-size:12px;color:var(--mute)}
+.cue{position:absolute;right:96px;bottom:8vh;display:flex;align-items:flex-end;gap:14px;font-family:var(--wide);font-stretch:125%;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute)}
+.cue i{display:block;width:1px;height:64px;background:var(--line)}
+
+/* hairline lists */
+.rows{list-style:none;margin-top:30px;border-top:1px solid var(--line)}
+.rows li{display:grid;grid-template-columns:44px 1fr auto;align-items:baseline;padding:13px 0;border-bottom:1px solid var(--line);font-family:var(--wide);font-stretch:112%;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);transition:color .3s}
+.rows li::after{content:"";align-self:center;width:0;height:1px;background:var(--accent);transition:width .4s}
+.rows li.on{color:var(--ink)}
+.rows li.on .r-no{color:var(--accent)}
+.rows li.on::after{width:40px}
+.r-no{font-size:10px;letter-spacing:.16em}
+.rows.tiers li{grid-template-columns:44px 150px 1fr;align-items:start;text-transform:none;letter-spacing:.02em;color:var(--mute)}
+.rows.tiers li::after{display:none}
+.rows.tiers .t-name{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink)}
+.rows.tiers li[data-tier="legendary"] .t-name{color:var(--moon)}
+.rows.tiers li[data-tier="legendary"]{border-bottom-color:var(--moon)}
+.state{display:flex;align-items:center;gap:12px;margin-top:28px;font-family:var(--wide);font-stretch:118%;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.state i{width:8px;height:8px;background:var(--dim)}
+.state[data-awake="1"]{color:var(--ink)}
+.state[data-awake="1"] i{background:var(--accent3)}
+
+/* chapter 04: mock frames drawn over the canvas. The bot shows through the empty slots. */
+.mock{position:absolute;left:96px;top:12vh;width:min(54vw,820px);aspect-ratio:16 / 10;border:1px solid var(--line);opacity:0;transition:opacity .5s;pointer-events:none}
+.mock.is-on{opacity:1}
+.mock-stream{aspect-ratio:16 / 9}
+.mk-bar{position:absolute;inset:0 0 auto 0;height:28px;display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid var(--line);font-family:var(--wide);font-stretch:118%;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.mk-live{padding:3px 8px;background:var(--accent);color:var(--on-accent);font-weight:700;letter-spacing:.14em}
+.mk-icons{position:absolute;left:3%;top:44px;display:grid;gap:14px}
+.mk-icons i{display:block;width:34px;height:34px;border:1px solid var(--line)}
+.mk-win{position:absolute;right:5%;bottom:7%;width:30%;aspect-ratio:1 / 1.15;border:1px solid var(--dim)}
+.mk-title{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;border-bottom:1px solid var(--line);font-size:10px;color:var(--mute)}
+.mk-title i{width:7px;height:7px;border:1px solid var(--dim)}
+.mk-title span{margin-left:6px}
+.mk-slot{position:absolute;inset:26px 0 0 0}
+.mk-corner{inset:auto auto 5% 3%;width:22%;aspect-ratio:1 / 1.2;border-left:1px solid var(--moon);border-bottom:1px solid var(--moon)}
+.mk-chat{position:absolute;right:3%;top:44px;bottom:6%;width:24%;display:grid;align-content:start;gap:12px}
+.mk-chat i{display:block;height:8px;width:80%;background:var(--line)}
+.mk-chat i:nth-child(3n){width:55%;background:rgba(255,122,26,.55)}
+.mk-chat i:nth-child(even){width:92%}
+
+/* closing */
+.outro{position:relative;pointer-events:none}
+.outro .chap-in{position:relative;height:auto;min-height:100vh;min-height:100dvh;padding-bottom:5vh;grid-template-rows:1fr auto}
+.outro .copy{align-self:end;padding-bottom:10vh;grid-column:8 / span 5;grid-row:1;max-width:none;pointer-events:none}
+.outro .copy a{pointer-events:auto}
+.land-foot{grid-column:1 / -1;grid-row:2;display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--mute);pointer-events:auto}
+.land-foot a{border-bottom:1px solid var(--line)}
+.land-foot a:hover{color:var(--ink);border-color:var(--ink)}
+
+@media (max-width:1100px){
+  .chap-in{padding-left:72px;padding-right:72px}
+  .num{left:72px}
+  .chap[data-side="r"] .num{right:72px}
+  .mock{left:72px}
+  .cue{right:72px}
+}
+@media (max-width:760px){
+  .top-right{gap:16px}
+  .rail,.prog span{display:none}
+  .prog{top:0;left:0;right:0;transform:none;display:block}
+  .prog i{width:100%;height:2px}
+  .prog b{width:100%;height:2px;transform:scaleX(var(--sp));transform-origin:left}
+  .chap-in{grid-template-columns:minmax(0,1fr);padding:0 20px 5vh}
+  .chap-in::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(0deg,rgba(5,3,10,.92) 0,rgba(5,3,10,.8) 34%,rgba(5,3,10,0) 60%)}
+  .chap[data-side] .copy{grid-column:1 / -1}
+  .num{top:9vh;left:20px;font-size:clamp(90px,34vw,150px)}
+  .chap[data-side="r"] .num{left:20px;right:auto}
+  .h1{font-size:clamp(40px,13.5vw,64px)}
+  .ch-title{font-size:clamp(28px,8.4vw,40px);margin-top:14px}
+  .sub,.ch-body{margin-top:14px;font-size:14.5px;line-height:1.6}
+  .actions{margin-top:22px;gap:16px}
+  .btn{min-height:52px;padding:0 20px}
+  .rows{margin-top:18px}
+  .rows li{padding:9px 0}
+  .rows.tiers li{grid-template-columns:30px 110px 1fr}
+  .state{margin-top:16px}
+  .cue{display:none}
+  .mock{left:20px;right:20px;top:8vh;width:auto}
+  .mk-icons{display:none}
+  .outro .copy{padding-bottom:6vh;grid-column:1 / -1}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .mock,.rows li,.rows li::after,.btn,.top-link{transition:none}
+}

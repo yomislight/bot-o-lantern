@@ -183,6 +183,55 @@ const BOL = [
   ['verify.note', '驗證碼只能發現打錯或被改過的複本，不代表擁有權或原創來源。', 'A check code catches typos and edited copies. It is not proof of ownership or origin.'],
   ['verify.serial', '序號', 'Serial'], ['verify.build', '組裝碼', 'Build code'], ['verify.code', '驗證碼', 'Check code'],
   ['verify.none', '（無）', '(none)'],
+  // showcase landing page (index.html)
+  ['doc.landingTitle', 'Bot-o-Lantern · 給你的 AI 機器人一個身體', 'Bot-o-Lantern · Give your AI bot a body'],
+  ['land.stage', '實驗室裡的 3D 機器人，隨捲動改變狀態', '3D bot in the lab, changing state as you scroll'],
+  ['land.nav', '章節', 'Chapters'],
+  ['land.cta', '開始組裝', 'Build yours'],
+  ['land.h1', '給你的 AI<br>機器人<br>一個身體。', 'Give your<br>AI bot<br>a body.'],
+  ['land.sub', '瘋狂科學家的實驗室。組裝一隻圓滾滾的 3D 機器人，拉下拉桿，帶它回家。', 'A mad-scientist lab for chunky 3D bots. Assemble one, pull the lever, take it home.'],
+  ['land.free', '免費，不用註冊', 'Free. No account.'],
+  ['land.cue', '向下捲動，一盞一盞開燈', 'Scroll to switch the lab on'],
+  ['land.c0', '開場', 'Start'], ['land.c1', '組裝', 'Assemble'], ['land.c2', '通電', 'Power on'],
+  ['land.c3', '拆解', 'Dissect'], ['land.c4', '帶回家', 'Take it home'], ['land.c5', '稀有度', 'Rarity'],
+  ['land.1.t', '換個頭，<br>身體照舊。', 'Swap a head.<br>Keep the body.'],
+  ['land.1.b', '南瓜、幽靈、蝙蝠。每個零件都在脖子處縫上，任何一顆頭都接得上任何一具身體。', 'Pumpkin, ghost or bat. Each part is stitched on at the neck, and any head fits any body.'],
+  ['land.2.t', '拉下拉桿，<br>叫醒它。', 'Pull the lever.<br>Wake it up.'],
+  ['land.2.b', '閃電找到頭頂，燈光閃一下，眼睛睜開。然後它會看著你，試著移動游標。', 'Lightning finds the head, the lights stutter, the eyes open. Then it watches you. Try moving your cursor.'],
+  ['land.awake', '醒著，正在看你', 'Awake. Watching you.'],
+  ['land.3.t', '把它<br>拆開看看。', 'Open it<br>up.'],
+  ['land.3.b', '頭、身體、手臂和手上拿的東西，各自飄開，附上說明。再切到幽靈視覺，看穿外殼。', 'Head, body, arms and whatever it holds drift apart, each with a note. Then switch to Ghost Vision and see through the shell.'],
+  ['land.4.t', '它住在<br>你的螢幕裡。', 'It lives on<br>your screen.'],
+  ['land.4.b', '桌面上的一個小視窗，直播畫面的一個角落。同一隻機器人，同一雙眼睛。', 'A small window on your desktop. A corner of your stream. Same bot, same eyes.'],
+  ['land.m.desk', '桌面', 'Desktop'], ['land.m.stream', '直播', 'Stream'], ['land.m.live', '直播中', 'Live'],
+  ['land.5.t', '有些會<br>變成金的。', 'Some come<br>out gold.'],
+  ['land.5.b', '每個序號都會擲出自己的特徵。少數是傳說級，帶著調色盤做不出來的材質。', 'Every serial rolls its own traits. A few come out legendary, with a finish no colour picker can make.'],
+  ['land.t.common', '任何顏色的霧面黏土。', 'Matte clay in any colour.'],
+  ['land.t.rare', '少見的特徵組合。', 'Unusual trait combinations.'],
+  ['land.t.legendary', '金色南瓜、全像幽靈、夜光蝙蝠。', 'Golden pumpkin, holographic ghost, glow-in-the-dark bat.'],
+  ['land.end.t', '你的機器人<br>正在黑暗裡等你。', 'Your bot is<br>waiting in the dark.'],
+  ['land.foot.a', '原創角色。免費使用，不需註冊。', 'Original characters. Free to use, no account.'],
+  ['land.foot.legacy', 'BT-4，最初的原型', 'BT-4, the first prototype'],
+  // dissect: controls, part names, fun spec lines (shared by the landing page and the lab)
+  ['dx.btn', '拆開看', 'Dissect'], ['dx.back', '重新組裝', 'Reassemble'], ['dx.xray', '幽靈視覺', 'Ghost Vision'],
+  ['dx.live.on', '零件已分開。點機器人即可重新組裝。', 'Parts floated apart. Click the bot to put it back together.'],
+  ['dx.live.off', '已重新組裝。', 'Reassembled.'],
+  ['dx.part.head', '頭', 'Head'], ['dx.part.body', '身體', 'Body'], ['dx.part.arms', '手臂', 'Arms'], ['dx.part.held', '手持物', 'Held item'],
+  ['dx.spec.head.pumpkin', '南瓜皮層：87% 是籽，13% 是壞點子', 'Pumpkin cortex: 87% seeds, 13% bad ideas'],
+  ['dx.spec.head.ghost', '幽靈皮層：94% 是霧氣，6% 是未了的心事', 'Ghost cortex: 94% mist, 6% unfinished business'],
+  ['dx.spec.head.bat', '蝙蝠皮層：70% 是回聲，30% 是吱吱聲', 'Bat cortex: 70% echo, 30% squeak'],
+  ['dx.spec.head.gold', '黃金皮層：24K，0% 壞點子', 'Gold cortex: 24 carat, 0% bad ideas'],
+  ['dx.spec.body.pumpkin', '瓜身：98% 是外皮，2% 是濃湯', 'Gourd torso: 98% rind, 2% soup'],
+  ['dx.spec.body.ghost', '布身：一條床單，沒有腿，沒有怨言', 'Sheet torso: one bedsheet, no legs, no complaints'],
+  ['dx.spec.body.bat', '絨身：大半是絨毛，少部分是宵夜', 'Velvet torso: mostly fluff, a little midnight snack'],
+  ['dx.spec.body.gold', '金身：比看起來重', 'Gold torso: heavier than it looks'],
+  ['dx.spec.arms.pumpkin', '短手臂：只搆得到 12 公分，熱情不設限', 'Stub arms: 12 cm reach, unlimited enthusiasm'],
+  ['dx.spec.arms.ghost', '雲霧手臂：牽得住手，抓不住怨氣', 'Wisp arms: can hold hands, cannot hold grudges'],
+  ['dx.spec.arms.bat', '翅膀手臂：兩個關節，沒有飛行執照', 'Wing arms: two hinges, no flight licence'],
+  ['dx.spec.arms.gold', '黃金手臂：握手要加價', 'Gold arms: handshakes cost extra'],
+  ['dx.spec.held.1', '南瓜道具：摸起來暖暖的，純裝飾', 'Pumpkin prop: warm to the touch, fully decorative'],
+  ['dx.spec.held.2', '幽靈道具：比一則傳聞還輕', 'Ghost prop: weighs less than a rumour'],
+  ['dx.spec.held.3', '蝙蝠道具：調在很小的頻率', 'Bat prop: tuned to a very small frequency'],
 ];
 for (const [k, zh, en] of BOL) { STR.zh[k] = zh; STR.en[k] = en; }
 
@@ -199,7 +248,7 @@ export function applyLang() {
   const root = document.documentElement;
   root.lang = lang === 'zh' ? 'zh-Hant' : 'en';
   root.dataset.lang = lang;
-  document.title = t({ play: 'doc.playTitle', build: 'doc.buildTitle', verify: 'doc.verifyTitle', embed: 'doc.embedTitle' }[document.body.dataset.mode] || 'doc.title');
+  document.title = t({ play: 'doc.playTitle', build: 'doc.buildTitle', verify: 'doc.verifyTitle', embed: 'doc.embedTitle', landing: 'doc.landingTitle' }[document.body.dataset.mode] || 'doc.title');
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
   document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });

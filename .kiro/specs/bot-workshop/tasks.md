@@ -40,6 +40,15 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 - [ ] 15f. i18n keys `companion.*`, `overlay.*`, `verify.*` in zh and en, identical key sets. `haiku` (R7)
 - [ ] 15g. Stretch: pomodoro 25/5 with in-window nudge. `haiku` (R14.5)
 
+## Phase 1c: showcase landing + dissect (Nov 30 night, owner-approved)
+- [x] 15h. Move the legacy BT-4 home to `bt4.html` (unchanged), point `play.html` back-link at it. `haiku`
+- [x] 15i. `workshop.js` shared API: `exploded(v)`, `setLabels(el)` (leader lines, copy from i18n `dx.*`), `setXray(v)`, `setLab()` light levels, `setView()`/`viewFor()` scroll camera, `setEyeGlow`, `sleepNow`, `setStage`, gold finish (`finish: 1`). Arms split into their own slots. `sonnet`
+- [x] 15j. i18n: `land.*`, `dx.*`, `doc.landingTitle` in zh and en. `haiku` (R7)
+- [x] 15k. New `index.html` + `landing.css` + `landing.js`: pinned canvas, hero lights-on, chapters 01–05, closing CTA, chapter rail, reduced-motion static frames, 375 px layout. `sonnet`
+- [x] 15l. `build.html`: Dissect control, Ghost Vision toggle, click-bot or Esc reassembles. `sonnet`
+- [x] 15m. Bump `?v=` (workshop 4, i18n 8, build.js 3). `haiku`
+- [ ] 15n. Browser pass (not done: authored without a shell): hero dark, wake threshold, label placement at 375 px, gold look, `node --test`. `sonnet`
+
 ## Phase 2: other kinds (Dec 2)
 - [x] 16. Generate ghost and bat bots, split, export `public/models/parts/ghost.glb` and `bat.glb` (per kind), size < 4 MB, PROVENANCE entry. `sonnet` (R1)
 - [ ] 17. Cross-kind fit (neck/base scale), 3×3 head/body grid check. `sonnet` (R1.2)

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BT-4</title>
+<meta name="description" content="BT-4 Haunted Edition: four modules in one chassis, awake after dark. 四個模組，一具機身，夜裡也醒著。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=36">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body data-mode="story">
+<!-- 3D 舞台固定在背後，文字段落在上面捲動；捲到哪一段，鏡頭就走到哪個角度 -->
+<div id="stage" data-i18n-aria="hero.note"></div>
+<div class="veil" aria-hidden="true"></div>
+<div class="loader" id="loader"><span class="label">BT-4</span><i id="loadBar"></i></div>
+<button class="hotspot" id="hotspot" type="button" aria-hidden="true" tabindex="-1"><span id="hotNo">01</span></button>
+
+<header class="top">
+  <a class="mark" href="#hero">BT<i></i>4</a>
+  <nav class="top-nav" aria-label="Sections">
+    <a href="#m0" data-i18n="nav.modules"></a><a href="#xray" data-i18n="nav.xray"></a><a href="#teardown" data-i18n="nav.teardown"></a><a href="#specs" data-i18n="nav.specs"></a><a href="play.html" class="nav-play" data-i18n="nav.play"></a>
+  </nav>
+  <div class="top-right">
+    <a class="top-play" href="play.html" data-i18n="nav.play"></a>
+    <div class="lang" role="group" aria-label="Language"><button type="button" data-lang="zh">中</button><span>/</span><button type="button" data-lang="en">EN</button></div>
+    <a class="top-cta" href="#notify"><span data-i18n="cta.notify"></span><i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></svg></i></a>
+  </div>
+</header>
+
+<nav class="rail" id="rail" aria-label="Jump to"></nav>
+
+<main>
+  <section class="scene hero" id="hero" data-key="hero" data-rail="BT-4">
+    <div class="hero-copy">
+      <p class="label"><span class="no">BT-4</span><i class="rule"></i><span data-i18n="hero.label"></span></p>
+      <h1 class="display">BT-4</h1>
+      <p class="hero-sub" data-i18n-html="hero.sub"></p>
+    </div>
+    <div class="hero-foot">
+      <a class="scroll-cue" href="#m0" aria-label="Scroll"><svg viewBox="0 0 24 16"><path d="M4 3l8 6 8-6M4 9l8 6 8-6"/></svg></a>
+      <p class="hero-note" data-i18n="hero.note"></p>
+    </div>
+  </section>
+
+  <!-- 01–04 模組：內容由 robot.js 依 BOTS 資料填入 -->
+  <section class="scene module right" id="m0" data-key="m0" data-rail="01"></section>
+  <section class="scene module left" id="m1" data-key="m1" data-rail="02"></section>
+  <section class="scene module right" id="m2" data-key="m2" data-rail="03"></section>
+  <section class="scene module left" id="m3" data-key="m3" data-rail="04"></section>
+
+  <section class="scene statement" id="xray" data-key="xray" data-rail="X">
+    <div class="copy">
+      <p class="label"><span class="no">X-RAY</span><i class="rule"></i><span data-i18n="xray.label"></span></p>
+      <h2 class="title" data-i18n-html="xray.title"></h2>
+      <p class="body" data-i18n="xray.body"></p>
+    </div>
+  </section>
+
+  <section class="scene teardown" id="teardown" data-key="tear0" data-rail="TD">
+    <div class="sticky">
+      <div class="copy">
+        <p class="label"><span class="no">TEARDOWN</span><i class="rule"></i><span data-i18n="tear.label"></span></p>
+        <p class="count"><b id="tearCount">0</b><span>/ <em id="tearTotal">0</em></span></p>
+        <p class="body" data-i18n="tear.body"></p>
+      </div>
+    </div>
+    <span class="key" data-key="tear1" style="top:150vh"></span>
+  </section>
+
+  <section class="scene statement play-teaser" id="playTeaser" data-key="play" data-rail="PLAY">
+    <div class="copy">
+      <p class="label"><span class="no">PLAY</span><i class="rule"></i><span data-i18n="play.label"></span></p>
+      <h2 class="title" data-i18n-html="play.title"></h2>
+      <p class="body" data-i18n="play.body"></p>
+      <a class="cta" href="play.html"><span data-i18n="play.cta"></span><i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></svg></i></a>
+    </div>
+  </section>
+
+  <section class="specs" id="specs" data-key="specs" data-rail="SPEC">
+    <div class="specs-head"><i class="rule"></i><h2 data-i18n="specs.title"></h2><i class="rule"></i></div>
+    <div class="spec-table" id="specTable" role="table"></div>
+    <p class="specs-note" data-i18n="specs.note"></p>
+  </section>
+
+  <section class="notify" id="notify">
+    <p class="label"><span class="no">NEXT</span><i class="rule"></i><span data-i18n="notify.label"></span></p>
+    <h2 class="title" data-i18n-html="notify.title"></h2>
+    <form class="notify-form" id="notifyForm" novalidate>
+      <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <input type="email" name="email" data-i18n-ph="notify.ph" data-i18n-aria="notify.ph" autocomplete="email" required>
+      <button type="submit"><span data-i18n="notify.btn"></span><i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></svg></i></button>
+    </form>
+    <p class="fine" id="notifyMsg" data-i18n="notify.fine"></p>
+  </section>
+
+  <footer class="foot">
+    <span>BT-4</span>
+    <span data-i18n="foot.disc"></span>
+  </footer>
+</main>
+
+<script type="module" src="robot.js?v=36"></script>
+</body>
+</html>

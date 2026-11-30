@@ -1,6 +1,6 @@
 // Bot-o-Lantern lab UI: pickers, lever, status, claim screen, share view. Scene logic lives in workshop.js.
-import { t, applyLang, getLang } from './i18n.js?v=7';
-import { createWorkshop } from './workshop.js?v=3';
+import { t, applyLang, getLang } from './i18n.js?v=8';
+import { createWorkshop } from './workshop.js?v=4';
 import { KINDS, MAIN_COLORS, EYE_COLORS, sanitize, pad4, resolveBot, localName, tierOf } from './bots.js?v=2';
 import { savePng, copyText, drawCover, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=1';
 
@@ -113,7 +113,28 @@ function measureDock() {
 }
 
 function pull() {
-  if (ws && !powering) ws.powerOn();
+  if (ws && !powering) { setDissect(false, true); ws.powerOn(); }
+}
+
+// ---------- dissect: parts float apart with labels; click the bot, the control or press Esc to reassemble ----------
+const dxCtl = $('#dxCtl'), dxBtn = $('#dissect'), dxRay = $('#dxray');
+let dissected = false, ghost = false;
+function setGhost(on) {
+  ghost = on;
+  ws?.setXray(on ? 1 : 0);
+  dxRay.setAttribute('aria-pressed', on);
+}
+function setDissect(on, quiet) {
+  if (!ws || on === dissected) return;
+  dissected = on;
+  ws.exploded(on ? 1 : 0);
+  dxBtn.setAttribute('aria-pressed', on);
+  const label = dxBtn.querySelector('span');
+  label.dataset.i18n = on ? 'dx.back' : 'dx.btn';
+  label.textContent = t(label.dataset.i18n);
+  dxRay.hidden = !on;
+  if (!on) setGhost(false);
+  if (!quiet) announce(t(on ? 'dx.live.on' : 'dx.live.off'));
 }
 
 // ---------- claim screen ----------
@@ -188,7 +209,7 @@ function enterClaim(n, rec) {
   if (c.serial !== null) {
     c.checkP = fetchCheck(c.serial, c.recipe).then((v) => { c.check = v; if (claimed === c) renderCheck(); return v; });
   } else c.checkP = Promise.resolve(null);
-  claimEl.hidden = false; dock.hidden = true; leverBtn.hidden = true; $('.lab-status').hidden = true;
+  claimEl.hidden = false; dock.hidden = true; leverBtn.hidden = true; dxCtl.hidden = true; $('.lab-status').hidden = true;
   $('#claimNote').textContent = '';
   renderClaim(); updateMeta();
   ws.claim(true);
@@ -200,7 +221,7 @@ function enterClaim(n, rec) {
 
 function exitClaim() {
   claimed = null; serial = null;
-  claimEl.hidden = true; dock.hidden = false; leverBtn.hidden = false; $('.lab-status').hidden = false;
+  claimEl.hidden = true; dock.hidden = false; leverBtn.hidden = false; dxCtl.hidden = false; $('.lab-status').hidden = false;
   ws.claim(false);
   renderState(); updateMeta(); measureDock();
   leverBtn.focus({ preventScroll: true });
@@ -247,7 +268,7 @@ async function boot() {
   $('.claim-actions').addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) act(b.dataset.act); });
   $('#editBtn').addEventListener('click', exitClaim);
   if (SHARE) {
-    dock.hidden = true; leverBtn.hidden = true; $('.lab-status').hidden = true;
+    dock.hidden = true; leverBtn.hidden = true; dxCtl.hidden = true; $('.lab-status').hidden = true;
     $('#editBtn').hidden = true; $('#makeBtn').hidden = false;
   }
   try {
@@ -259,16 +280,22 @@ async function boot() {
     return;
   }
   ws.events.addEventListener('phase', () => {
-    powering = true; leverBtn.disabled = true; renderState();
+    powering = true; leverBtn.disabled = true; dxBtn.disabled = true; renderState();
+    setDissect(false, true);
     announce(t('lab.powering'));
   });
   ws.events.addEventListener('wake', () => {
-    powering = false; serial = SHARE ? initial.serial : claimSerial(); leverBtn.disabled = false; renderState();
+    powering = false; serial = SHARE ? initial.serial : claimSerial(); leverBtn.disabled = false; dxBtn.disabled = false; renderState();
     enterClaim(serial, recipe);
   });
+  ws.setLabels($('#dxLayer'));
+  dxBtn.addEventListener('click', () => setDissect(!dissected));
+  dxRay.addEventListener('click', () => setGhost(!ghost));
+  $('#stage').addEventListener('pointerdown', (e) => { if (dissected && e.target.tagName === 'CANVAS') setDissect(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dissected) setDissect(false); });
   ws.setRecipe(sanitize(recipe));
   measureDock();
-  leverBtn.disabled = false;
+  leverBtn.disabled = false; dxBtn.disabled = false;
   loader.classList.add('done');
   if (SHARE) setTimeout(() => ws.powerOn(), 700);
 }
