@@ -201,6 +201,20 @@ const BOL = [
   ['claim.check.wait', '正在取得驗證碼…', 'Getting the check code…'],
   ['claim.check.off', '目前連不上驗證服務，匯出的圖片不附驗證碼。', 'The check service is unreachable, so exported images leave out the check code.'],
   ['claim.verify', '驗證這組碼', 'Verify this code'],
+  // desktop companion (Take it home)
+  ['companion.btn', '帶回家', 'Take it home'],
+  ['companion.btn.aria', '帶回家：在桌面小視窗開啟這隻機器人', 'Take it home: open this bot in a small desktop window'],
+  ['companion.live', '{name} 已在你的桌面。關閉小視窗前，這一頁會暫停。', '{name} is on your desktop. This page pauses until you close that window.'],
+  ['companion.popup', '{name} 已在小視窗開啟。只有 Chrome 與 Edge 能讓它保持置頂。', '{name} opened in a small window. It stays on top only in Chrome and Edge.'],
+  ['companion.blocked', '小視窗被擋下了。請允許此網站的彈出視窗後再試。', 'The window was blocked. Allow pop-ups for this site and try again.'],
+  ['companion.aria', 'Bot-o-Lantern 桌面夥伴', 'Bot-o-Lantern desktop companion'],
+  ['companion.note', '僅 Chrome 與 Edge 可保持置頂。', 'Stays on top in Chrome and Edge only.'],
+  ['companion.pomo.off', '番茄鐘 25/5', 'Pomodoro 25/5'],
+  ['companion.pomo.focus', '專注 {t}', 'Focus {t}'],
+  ['companion.pomo.break', '休息 {t}', 'Break {t}'],
+  ['companion.pomo.started', '開始專注 25 分鐘。', 'Focus started: 25 minutes.'],
+  ['companion.pomo.stopped', '番茄鐘已停止。', 'Pomodoro stopped.'],
+  ['doc.companionTitle', 'Bot-o-Lantern · 桌面夥伴', 'Bot-o-Lantern · Companion'],
   ['claim.ready', '{name} 已就位', '{name} is ready'],
   ['verify.title', '驗證碼檢查', 'Check code'],
   ['verify.intro', '依網址中的序號與驗證碼重新計算並比對。', 'This page recomputes the check code from the link and compares it.'],
@@ -339,7 +353,7 @@ export function applyLang() {
   const root = document.documentElement;
   root.lang = lang === 'zh' ? 'zh-Hant' : 'en';
   root.dataset.lang = lang;
-  document.title = t({ play: 'doc.playTitle', build: 'doc.buildTitle', verify: 'doc.verifyTitle', embed: 'doc.embedTitle', landing: 'doc.landingTitle' }[document.body.dataset.mode] || 'doc.title');
+  document.title = t({ play: 'doc.playTitle', build: 'doc.buildTitle', verify: 'doc.verifyTitle', embed: 'doc.embedTitle', companion: 'doc.companionTitle', landing: 'doc.landingTitle' }[document.body.dataset.mode] || 'doc.title');
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
   document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });

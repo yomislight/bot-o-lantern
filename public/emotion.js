@@ -36,7 +36,9 @@ const EASE_RATE = 12;
 const sm = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const env = (t, h, a, b) => Math.min(sm(t / a), sm((h - t) / b)); // 0 -> 1 -> 0 over the state's hold time
 
-export function createEmotion() {
+// opts.idleSleep: seconds of no input before the bot gets sleepy (default IDLE_SLEEP; the desktop companion uses 60).
+export function createEmotion(opts = {}) {
+  const idleSleep = Number.isFinite(opts.idleSleep) && opts.idleSleep > 0 ? opts.idleSleep : IDLE_SLEEP;
   const pose = { pitch: 0, yaw: 0, roll: 0, lift: 0, squash: 0, sway: 0, armL: 0, armR: 0, glow: 1, tint: 0, tr: 1, tg: 1, tb: 1, spin: 0 };
   const tgt = new Float64Array(N);
   const fx = {
@@ -133,7 +135,7 @@ export function createEmotion() {
     clock += dt;
     const nw = now === undefined ? clock : now;
     if (state === 0) {
-      if (nw - lastTouch >= IDLE_SLEEP) enter(4, nw); // idle for 25 s: sleepy
+      if (nw - lastTouch >= idleSleep) enter(4, nw); // idle for 25 s (default): sleepy
     } else {
       t += dt;
       if (t >= hold) { state = 0; t = 0; hold = 0; lastTouch = nw; }
@@ -184,11 +186,11 @@ export function createEmotion() {
     },
     tick,
     touch(now) { lastTouch = now === undefined ? clock : now; },
-    idleDue(now) { return state === 0 && (now === undefined ? clock : now) - lastTouch >= IDLE_SLEEP; },
+    idleDue(now) { return state === 0 && (now === undefined ? clock : now) - lastTouch >= idleSleep; },
     // Milliseconds until the idle timer could next fire (a running state delays it by its remaining time).
     msToSleep(now) {
       const nw = now === undefined ? clock : now;
-      const wait = state === 0 ? lastTouch + IDLE_SLEEP - nw : hold - t + IDLE_SLEEP;
+      const wait = state === 0 ? lastTouch + idleSleep - nw : hold - t + idleSleep;
       return Math.max(0, wait) * 1000;
     },
   };

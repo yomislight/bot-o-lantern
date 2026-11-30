@@ -34,8 +34,8 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 ## Phase 1b: companions, overlay, check code (Dec 1–2, after the vertical slice)
 - [x] 15a. `checkCode(recipe, serial)` in `bots.js` (SHA-256, base32, 6 chars, salt). Property tests: same input same code, any single trait change alters it. `sonnet` (R16.2–16.3) — changed to HMAC-SHA-256 with a server secret, 8 chars: pure `canonical`/`base32`/`signCheck` in `bots.js`, `functions/api/sign.js` and `verify.js`. Needs `SIGN_SECRET` (`wrangler pages secret put SIGN_SECRET`).
 - [x] 15b. `verify.html?s=&c=` and `?b=`: "Authentic" / "Not matching", never throws, live region. `sonnet` (R16.4–16.5) — `verify.html?s=&b=&c=`, plus a "can't check right now" state.
-- [ ] 15c. "Take it home" button; Document PiP window running `workshop.js` in companion mode: blink, look while pointer inside, doze after 60 s, night glow. `sonnet` (R14.1–14.3)
-- [ ] 15d. `companion.html` pop-up fallback with the same behaviour and the one-line note. `sonnet` (R14.4)
+- [x] 15c. "Take it home" button; Document PiP window running `workshop.js` in companion mode: blink, look while pointer inside, doze after 60 s, night glow. `sonnet` (R14.1–14.3)
+- [x] 15d. `companion.html` pop-up fallback with the same behaviour and the one-line note. `sonnet` (R14.4)
 - [ ] 15e. `overlay.html?b=&size=`: transparent renderer, bob, mic analyser on click (off by default), mic stops on off. `sonnet` (R15.1–15.5)
 - [ ] 15f. i18n keys `companion.*`, `overlay.*`, `verify.*` in zh and en, identical key sets. `haiku` (R7)
 - [ ] 15g. Stretch: pomodoro 25/5 with in-window nudge. `haiku` (R14.5)

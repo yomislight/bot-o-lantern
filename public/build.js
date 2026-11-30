@@ -1,9 +1,10 @@
 // Bot-o-Lantern lab UI. Step 1: pick a character. Step 2: DIY inside it. Step 3: lever, wake, claim.
 // Scene logic lives in workshop.js. Option changes here only write uniforms and swap material references there.
-import { t, applyLang, getLang } from './i18n.js?v=12';
-import { createWorkshop } from './workshop.js?v=10';
-import { MOOD_EMOTION } from './emotion.js?v=1';
+import { t, applyLang, getLang } from './i18n.js?v=13';
+import { createWorkshop } from './workshop.js?v=12';
+import { MOOD_EMOTION } from './emotion.js?v=2';
 import { contextFor, pickIndex, speechKey } from './speech.js?v=1';
+import { companionUrl, COMPANION_W, COMPANION_H, POPUP_FEATURES } from './companion-core.js?v=1';
 import { KINDS, STAGE, ACCESSORIES, PALETTES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye } from './bots.js?v=4';
 import { savePng, copyText, drawCover, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=2';
 
@@ -73,7 +74,7 @@ function go(n) {
   step = n;
   if (n === 1) hideBubble();
   document.body.dataset.step = String(n);
-  ws?.setPaused(n === 1);
+  ws?.setPaused(n === 1 || !!pip);
   syncUI();
 }
 function syncUI() {
@@ -405,6 +406,60 @@ function report(res, what) {
   say(res === 'saved' ? t('claim.saved').replace('{what}', what) : res === 'tab' ? t('claim.tab') : t('claim.failed'));
 }
 
+// ---------- Take it home: the bot on the desktop ----------
+// Chrome and Edge: a Document Picture-in-Picture window (always on top) holding an iframe of companion.html, which owns the
+// one renderer and its loop. The main page stops rendering until that window closes. Elsewhere: a small pop-up of the same page.
+let pip = null; // the open picture-in-picture window, or null
+const homeBtns = () => $$('[data-home]');
+function homeSay(msg) {
+  $('#claimNote').textContent = msg;
+  if (step === 2) hintEl.textContent = msg;
+  announce(msg);
+}
+function closePip() {
+  if (!pip) return;
+  pip = null;
+  homeBtns().forEach((b) => { b.disabled = false; });
+  ws?.setPaused(step === 1);
+  ws?.poke();
+}
+function openPopup(url, name) {
+  const w = window.open(url, 'bo-companion', POPUP_FEATURES);
+  homeSay(t(w ? 'companion.popup' : 'companion.blocked').replace('{name}', name));
+}
+function adoptPip(w, url, name) {
+  const doc = w.document;
+  doc.title = 'Bot-o-Lantern';
+  const st = doc.createElement('style');
+  st.textContent = 'html,body{margin:0;height:100%;overflow:hidden;background:#E3D4F7}iframe{display:block;width:100%;height:100%;border:0}';
+  doc.head.append(st);
+  const f = doc.createElement('iframe');
+  f.title = 'Bot-o-Lantern';
+  f.src = url + '&pip=1';
+  doc.body.append(f);
+  pip = w;
+  w.addEventListener('pagehide', closePip, { once: true });
+  hideBubble();
+  ws.setPaused(true);
+  homeBtns().forEach((b) => { b.disabled = true; });
+  homeSay(t('companion.live').replace('{name}', name));
+}
+// Must run synchronously inside the click: requestWindow needs the user gesture.
+function takeHome() {
+  if (!ws || pip) return;
+  const rec = claimed ? claimed.recipe : recipe;
+  const url = companionUrl(encode(rec), location.href);
+  const name = botInfo(rec).name;
+  const dp = window.documentPictureInPicture;
+  if (dp && typeof dp.requestWindow === 'function') {
+    try {
+      dp.requestWindow({ width: COMPANION_W, height: COMPANION_H }).then((w) => adoptPip(w, url, name), () => openPopup(url, name));
+      return;
+    } catch { /* fall through to the pop-up */ }
+  }
+  openPopup(url, name);
+}
+
 // ---------- speech bubble: click the bot. One line per click, picked by context (speech.js), set with textContent ----------
 const bubbleEl = $('#bubble'), bubbleTxt = $('#bubbleText');
 const bubbleAt = { x: 0, y: 0 };
@@ -531,7 +586,12 @@ async function boot() {
   $('#pickGrid').addEventListener('click', (e) => { const c = e.target.closest('.pick-card'); if (c) chooseKind(Number(c.dataset.kind)); });
   $('#summon').addEventListener('click', summon);
   $('#steps').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b && Number(b.dataset.step) === 1 && step === 2) toStep1(); });
-  $('.claim-actions').addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) act(b.dataset.act); });
+  $('.claim-actions').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    if (b.dataset.act === 'home') takeHome(); else act(b.dataset.act);
+  });
+  $('#dock').addEventListener('click', (e) => { if (e.target.closest('.tool[data-home]')) takeHome(); });
   $('#editBtn').addEventListener('click', exitClaim);
   new ResizeObserver(measureDock).observe(dock);
   new ResizeObserver(applyInsets).observe(claimEl);

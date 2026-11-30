@@ -442,3 +442,55 @@ test('emotion: the happy state moves the body, and celebrate spins once and ends
   for (let i = 0; i < 120; i++) emo.tick(0.05);
   assert.equal(emo.pose.spin, 0);
 });
+
+// ---------- desktop companion (plain unit checks, no properties) ----------
+const companion = await load('../public/companion-core.js');
+
+test('companion link carries the build code and decodes back to the same recipe', () => {
+  const rec = { kind: 2, palette: 4, eye: 13, finish: 2, accessory: 3, mood: 1 };
+  const code = encode(rec);
+  const url = new URL(companion.companionUrl(code, 'https://example.test/lab/build.html#c=' + code));
+  assert.equal(url.pathname, '/lab/companion.html');
+  assert.equal(url.searchParams.get('b'), code);
+  assert.deepEqual(decode(url.searchParams.get('b')), rec);
+  assert.deepEqual(resolveBot({ c: url.searchParams.get('b') }).recipe, rec); // what companion.js does
+  assert.equal(resolveBot({ c: 'zzzzzz' }).kind, 'default'); // a damaged link opens the default bot
+});
+
+test('companion: night is 22:00 to 05:59, pomodoro runs focus then break then off', () => {
+  assert.deepEqual([21, 22, 23, 0, 5, 6, 12].map(companion.isNight), [false, true, true, true, true, false, false]);
+  assert.equal(companion.fmtClock(1500), '25:00');
+  assert.equal(companion.fmtClock(65), '1:05');
+  const p = companion.createPomodoro({ focus: 10, rest: 4 });
+  assert.equal(p.phase, 'off');
+  p.start(1000);
+  assert.equal(p.phase, 'focus');
+  assert.equal(p.remaining(1000), 10);
+  assert.equal(p.tick(10999), null);
+  assert.equal(p.tick(11000), 'focus-end');
+  assert.equal(p.phase, 'break');
+  assert.equal(p.tick(14999), null);
+  assert.equal(p.tick(15000), 'break-end');
+  assert.equal(p.phase, 'off');
+  p.start(0); p.stop();
+  assert.equal(p.phase, 'off');
+});
+
+test('companion i18n: paired keys exist and the pomodoro labels carry {t}', () => {
+  for (const lang of ['zh', 'en']) {
+    for (const k of ['companion.btn', 'companion.live', 'companion.popup', 'companion.blocked', 'companion.note', 'companion.pomo.off', 'companion.pomo.started', 'companion.pomo.stopped']) {
+      assert.ok(STR[lang][k], `${lang} ${k}`);
+    }
+    assert.ok(STR[lang]['companion.pomo.focus'].includes('{t}') && STR[lang]['companion.pomo.break'].includes('{t}'));
+  }
+});
+
+test('emotion: idleSleep option moves the sleepy threshold (default 25 s, companion 60 s)', () => {
+  const a = emotion.createEmotion(), b = emotion.createEmotion({ idleSleep: 60 });
+  a.touch(0); b.touch(0);
+  assert.equal(a.idleDue(24.9), false);
+  assert.equal(a.idleDue(25), true);
+  assert.equal(b.idleDue(59.9), false);
+  assert.equal(b.idleDue(60), true);
+  assert.equal(emotion.createEmotion({ idleSleep: -1 }).msToSleep(0), emotion.IDLE_SLEEP * 1000); // bad value falls back
+});

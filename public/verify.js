@@ -1,5 +1,5 @@
 // verify.html?s=<serial>&b=<build code>&c=<check code>: asks /api/verify and shows the result. Never throws.
-import { t, applyLang } from './i18n.js?v=12';
+import { t, applyLang } from './i18n.js?v=13';
 
 const q = new URLSearchParams(location.search);
 const input = { s: q.get('s') || '', b: q.get('b') || '', c: (q.get('c') || '').toUpperCase() };

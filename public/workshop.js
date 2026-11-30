@@ -18,13 +18,14 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { KINDS, PALETTES, ACCESSORIES, PROCEDURAL, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf } from './bots.js?v=4';
-import { t } from './i18n.js?v=12';
-import { createEmotion, POOL, ICONS } from './emotion.js?v=1';
+import { t } from './i18n.js?v=13';
+import { createEmotion, POOL, ICONS } from './emotion.js?v=2';
 
 const PART_URL = (k) => `models/parts/${k}.glb?v=1`;
 const ACC_URL = (id) => `models/acc/${id}.glb?v=2`;
 // Accessory models that were removed (broken conversion). They are never requested and their option stays hidden.
-const UNAVAILABLE = new Set(['lantern']);
+// bucket, wings_bat and lantern have no file in public/models/acc (only hat_witch.glb exists), so they are never requested.
+const UNAVAILABLE = new Set(['lantern', 'bucket', 'wings_bat']);
 // GLB accessory ids (everything in the catalogue that is not procedural)
 const ACC_IDS = [...new Set(Object.values(ACCESSORIES).flat().filter((id) => id !== 'none' && !PROCEDURAL.has(id) && !UNAVAILABLE.has(id)))];
 const ACC_SLOT = { wings_bat: 'back', hat_witch: 'head_top', lantern: 'hand', bucket: 'hand' }; // used when the GLB has no extras
@@ -163,7 +164,7 @@ function toPhysical(src) {
 
 // ---------- the workshop ----------
 export async function createWorkshop(container, opts = {}) {
-  const { onProgress, embed = false, interactive = true, stitchIntro = true, theme = 'night', rig: rigOn = false } = opts;
+  const { onProgress, embed = false, interactive = true, stitchIntro = true, theme = 'night', rig: rigOn = false, idleSleep } = opts;
   const LAB = theme === 'lab';
   const T = THEMES[LAB ? 'lab' : 'night'];
   const qs = new URLSearchParams(location.search);
@@ -418,7 +419,7 @@ export async function createWorkshop(container, opts = {}) {
     scene.add(s);
     return s;
   });
-  const emo = createEmotion();
+  const emo = createEmotion({ idleSleep });
   const emoPose = emo.pose, emoFx = emo.fx;
   const eyeBase = new THREE.Color(), _emoCol = new THREE.Color();
   let emoTintOn = false, idleTimer = 0;
@@ -719,7 +720,7 @@ export async function createWorkshop(container, opts = {}) {
   let finishIdx = 0, ghostOn = false;
   let xr = 0, xrGoal = 0; // Ghost Vision amount
   let dxCur = 0, dxGoal = 0; // dissect amount
-  let labDirty = false, glowOv = null, stageOn = true, eyeMul = 1;
+  let labDirty = false, glowOv = null, stageOn = true, eyeMul = 1, glowBoost = 1, blinkT = -1;
   const fit = { cy: 0.5, hh: 1, hw: 0.5 }, fitC = { cy: 0.5, hh: 1, hw: 0.5 }; // goal and eased
   const tweens = []; // part fly-in: slots in `tw` state
   const pops = []; // accessory pops: { obj, t }
@@ -1319,9 +1320,13 @@ export async function createWorkshop(container, opts = {}) {
       }
       // eyes: glow follows intensity level, wake state, mood and emotion; the emotion also shifts the glow colour
       if (!seq) {
-        const g = glowOv !== null ? glowOv : (awake ? 1 : T.sleepGlow) * eyeMul * MC[5] * emoPose.glow;
+        const g = glowOv !== null ? glowOv : (awake ? 1 : T.sleepGlow) * eyeMul * MC[5] * emoPose.glow * glowBoost;
         const dg = g - shared.uGlow.value;
         if (Math.abs(dg) > 0.002) { shared.uGlow.value += dg * (1 - Math.exp(-dt * 6)); busy = true; }
+        if (blinkT >= 0) { // blink: the painted eyes go dark for 0.14 s, then ease back up with the glow above
+          blinkT += dt; busy = true;
+          if (blinkT < 0.14) shared.uGlow.value = Math.min(shared.uGlow.value, g * 0.06); else blinkT = -1;
+        }
       }
       if (emoPose.tint > 0.002) { emoTintOn = true; _emoCol.setRGB(emoPose.tr, emoPose.tg, emoPose.tb); shared.uEye.value.copy(eyeBase).lerp(_emoCol, emoPose.tint); }
       else if (emoTintOn) { emoTintOn = false; shared.uEye.value.copy(eyeBase); }
@@ -1541,6 +1546,25 @@ export async function createWorkshop(container, opts = {}) {
     // true when the option exists: 0 is always there, the rest need their model (GLB) to have loaded
     hasAccessory(kind, idx) { const r = rigs[typeof kind === 'string' ? KINDS.indexOf(kind) : kind]; return idx === 0 || !!(r && r.acc[idx]); },
     setRecipe,
+    // draws one frame right now (layout, camera, render) without waiting for the rAF loop; used for the first frame of small
+    // windows and for hidden documents, where rAF never fires
+    renderNow() {
+      if (!alive) return;
+      layout();
+      placeCamera();
+      if (W > 1 && H > 1) { if (composer) renderBloomed(0); else renderer.render(scene, camera); }
+    },
+    // plain numbers for ?debug=1 logging
+    debugInfo() {
+      const p = camera.position, d = Math.hypot(p.x, p.y - fitC.cy, p.z);
+      const r3 = (v) => Math.round(v * 1000) / 1000;
+      return {
+        recipe: cur, kind: cur ? KINDS[cur.kind] : null, rigVisible: R ? R.group.visible : null, W, H, dpr: renderer.getPixelRatio(),
+        canvas: [cv.width, cv.height], fit: { cy: r3(fit.cy), hh: r3(fit.hh), hw: r3(fit.hw) }, fitC: { cy: r3(fitC.cy), hh: r3(fitC.hh), hw: r3(fitC.hw) },
+        camera: { pos: [r3(p.x), r3(p.y), r3(p.z)], dist: r3(d), fov: camera.fov, aspect: r3(camera.aspect), near: camera.near, far: camera.far },
+        running, paused, hidden: document.hidden, bloom: !!composer, acc: Object.keys(accs),
+      };
+    },
     powerOn,
     isAwake: () => awake,
     isPowering: () => !!seq,
@@ -1560,6 +1584,9 @@ export async function createWorkshop(container, opts = {}) {
     // landing page hooks
     setLab(o) { Object.assign(L, o); labDirty = true; poke(); },
     setEyeGlow(v) { glowOv = v; poke(); },
+    // desktop companion: multiplies the eye glow (night mode) and closes the eyes for a moment
+    setGlowBoost(v) { glowBoost = clamp(+v || 1, 0.2, 3); poke(); },
+    blink() { if (!seq) { blinkT = 0; poke(); } },
     setStage(on) { stageOn = !!on; if (!embed) props.forEach((o) => { o.visible = stageOn; }); blob.visible = LAB && stageOn; poke(); },
     // scroll camera: az/el radians, zoom (1 = bot fills about 74% of the height), cx/cy = bot centre as screen fractions, dy = target shift in bot heights
     setView(v) {
