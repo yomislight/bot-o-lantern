@@ -77,6 +77,27 @@ Users: people who publish AI bots (bot marketplaces, chat-app bots, support bots
 ## R13 Cleanup
 `window.__bot` SHALL be removed; `market.js` SHALL be deleted.
 
+## R14 Desktop companion (Take it home)
+1. WHEN the user clicks "Take it home" on the claim screen, THE SYSTEM SHALL open the bot in a Document Picture-in-Picture window (always on top) from that same click, on Chrome and Edge.
+2. THE companion SHALL blink at random 3–5 s intervals, turn its eyes toward the pointer while the pointer is inside its window, and doze (eyes mostly closed, no sway) after 60 s without pointer or key input.
+3. WHILE the local time is between 20:00 and 05:59, THE companion SHALL raise eye glow.
+4. IF Document Picture-in-Picture is unavailable, THEN THE SYSTEM SHALL open `companion.html` as a pop-up with the same behaviour and a one-line note that it stays on top only in supported browsers.
+5. Stretch: pomodoro timer, 25 min work and 5 min break, started by the user. At the end of a session the bot shows a visible nudge. No notifications permission is requested.
+
+## R15 Stream mascot
+1. `overlay.html?b=<build code>` SHALL render the bot on a fully transparent background, with no floor, fog, moon, veil or controls.
+2. THE overlay SHALL accept `size` in px, clamped to 120–800, default 320.
+3. THE bot SHALL bob gently at all times.
+4. WHEN the user turns on mic reaction (off by default, enabled by a click), THE SYSTEM SHALL read the microphone level with a WebAudio analyser and drive the mouth and eye glow.
+5. IF the microphone is off or denied, THEN THE overlay SHALL keep bobbing and SHALL NOT show an error. Turning mic reaction off SHALL stop the audio track.
+
+## R16 Authenticity check
+1. Each bot SHALL print a check code on its cover card: 6 characters from the base32 alphabet (A–Z, 2–7).
+2. THE check code SHALL be the first 6 base32 characters of SHA-256 over a canonical string of the serial and every trait field in fixed order, prefixed by a site salt.
+3. FOR ALL valid recipes, the same input SHALL give the same code, and a change to any single trait field SHALL change the code (property test).
+4. `verify.html?s=<serial>&c=<code>` SHALL show "Authentic" when the recomputed code matches and "Not matching" otherwise. `verify.html?b=<build code>` SHALL accept a build code in place of `s`. Malformed input SHALL show "Not matching" and SHALL NOT throw.
+5. THE check code SHALL NOT be described as proof of ownership or origin. It catches typos and edited copies; the salt is public, so anyone who can run the page can make a valid code.
+
 ## Stretch (in this order)
 - S1 Persona prompt: Workers AI turns the bot's purpose (enum or short validated text, length-capped, plain output) into name, personality and a system-prompt snippet; 4 s timeout, local fallback, no error shown.
 - S2 Wake-up clip: canvas `MediaRecorder` WebM of the wake sequence.
