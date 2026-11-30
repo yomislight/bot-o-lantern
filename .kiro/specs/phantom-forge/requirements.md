@@ -1,3 +1,5 @@
+> **SUPERSEDED (2026-11-30):** The owner dropped the Phantom Forge generator. The project is now "Haunted BT-4", a Halloween edition of the BT-4 robot site. See `.kiro/steering/product.md`. This spec is kept for history only.
+
 # Requirements — Phantom Forge
 
 ## Introduction

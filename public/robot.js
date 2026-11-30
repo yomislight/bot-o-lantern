@@ -13,7 +13,8 @@ const MOBILE = innerWidth <= (PLAY ? 900 : 760);
 const $ = (id) => document.getElementById(id);
 const arrow = '<i class="circ" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></svg></i>';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-let accentHex = 0x19c27f;
+let accentHex = 0xff7a1a;
+const GREEN = 0x8cff3a; // 毒綠：眼睛／視覺模組、核心的發光，只用在小面積
 // 會被語言切換事件用到的狀態，先宣告（applyLang 會同步觸發 langchange）
 let coreSpeed = 0.5, playSel = -1, pulseOn = true, autoDemo = null, io = null;
 let playTick = () => {}, dockH = 0;
@@ -84,9 +85,15 @@ const radialTex = (stops, size = 512) => canvasTex((g, s) => {
   g.fillStyle = gr; g.fillRect(0, 0, s, s);
 }, size, size);
 
-/* ---------- 燈光場景（試玩可切換；首頁固定用 studio） ---------- */
+/* ---------- 燈光場景（試玩可切換；首頁預設 pumpkin） ---------- */
 // bg：背景放射漸層；env：反射用的柔光箱 [寬, 高, 位置, 顏色, 亮度]；key／rim：主燈和輪廓燈；floor／pool：地面顏色和光池
 const LIGHTS = {
+  pumpkin: { // 南瓜夜：紫黑背景、橘色主燈、紫色輪廓燈、地面一圈橘色光池
+    bg: [[0, '#2b1748'], [0.32, '#1a0f2c'], [0.7, '#120a1c'], [1, '#0a0612']], envBg: '#0a0612',
+    env: [[6, 6, [0, 9, 1.5], '#ffd2a8', 1.7], [1.6, 7, [-6, 3, 3], '#ff7a1a', 2.6], [1.4, 7, [6, 3, -3], '#7d3cff', 3.0], [6, 1.2, [0, 1.5, -7], '#5a2ec0', 1.1], [4, 1, [2, 0.5, 6], '#fff0dc', 0.5]],
+    key: ['#ff8a2e', 2.5, 6], rim: ['#7d3cff', 3.4], hemi: ['#6a3fb8', '#0a0612', 0.5],
+    floor: '#0d0716', pool: 'rgba(255,122,26,0.34)', shadow: 0.62, exposure: 1.08,
+  },
   studio: {
     bg: [[0, '#1c2c48'], [0.35, '#0d1626'], [0.75, '#05070c'], [1, '#030407']], envBg: '#020306',
     env: [[6, 6, [0, 9, 1.5], '#ffffff', 2.4], [1.4, 7, [-6, 3, 3], '#fff1e0', 1.6], [1.4, 7, [6, 3, -3], '#a9c8ff', 2.2], [6, 1.2, [0, 1.5, -7], '#7f9fd6', 0.8], [4, 1, [2, 0.5, 6], '#ffffff', 0.5]],
@@ -159,7 +166,53 @@ shadowCatcher.receiveShadow = true;
 floor.renderOrder = -2; pool.renderOrder = -1;
 scene.add(floor, pool, shadowCatcher);
 
-let lightName = 'studio', keyAngle = 0.7, keyHeight = 6.5;
+/* ---------- 低霧與月亮（只在 pumpkin 場景顯示，便宜：幾張透明面片加一張精靈圖） ---------- */
+// 霧：貼地的幾層大面片，慢慢轉；用來把機身腳下和地面的橘色光池柔化起來，也讓機身和背景分出前後
+const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+const fogTex = canvasTex((g, w, h) => {
+  for (let i = 0; i < 46; i++) {
+    const x = w * (0.25 + rnd() * 0.5), y = h * (0.25 + rnd() * 0.5), r = w * (0.06 + rnd() * 0.1);
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(150,100,255,0.24)'); gr.addColorStop(1, 'rgba(150,100,255,0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+}, 256, 256);
+const fogGroup = new THREE.Group();
+const fogLayers = [...Array(MOBILE ? 2 : 3)].map((_, i) => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(16, 16),
+    new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.5 - i * 0.12, depthWrite: false, fog: false }));
+  m.rotation.x = -Math.PI / 2; m.rotation.z = i * 1.7;
+  m.position.y = 0.05 + i * 0.13;
+  m.renderOrder = -1;
+  fogGroup.add(m);
+  return m;
+});
+scene.add(fogGroup);
+// 月亮：掛在鏡頭上，永遠在畫面左上角，不隨鏡頭繞行；發光圓盤加柔光暈
+const moonTex = canvasTex((g, s) => {
+  const c = s / 2;
+  const halo = g.createRadialGradient(c, c, s * 0.09, c, c, c);
+  halo.addColorStop(0, 'rgba(244,227,176,0.55)'); halo.addColorStop(0.25, 'rgba(244,227,176,0.18)'); halo.addColorStop(1, 'rgba(244,227,176,0)');
+  g.fillStyle = halo; g.fillRect(0, 0, s, s);
+  const d = g.createRadialGradient(c - s * 0.03, c - s * 0.03, 0, c, c, s * 0.11);
+  d.addColorStop(0, '#fff6d6'); d.addColorStop(1, '#e6cf91');
+  g.fillStyle = d; g.beginPath(); g.arc(c, c, s * 0.11, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(150,120,70,0.22)';
+  for (const [x, y, r] of [[-0.03, -0.02, 0.025], [0.035, 0.02, 0.032], [-0.01, 0.05, 0.018], [0.04, -0.05, 0.015]]) {
+    g.beginPath(); g.arc(c + x * s, c + y * s, r * s, 0, Math.PI * 2); g.fill();
+  }
+}, 512, 512);
+const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTex, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
+const MOON_D = 40;
+scene.add(camera);
+camera.add(moon);
+function placeMoon() {
+  const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * MOON_D;
+  moon.position.set(-halfH * camera.aspect * (MOBILE ? 0.5 : 0.56), halfH * (MOBILE ? 0.8 : 0.6), -MOON_D);
+  moon.scale.setScalar(halfH * 2 * (MOBILE ? 0.34 : 0.46));
+}
+
+let lightName = 'pumpkin', keyAngle = 0.7, keyHeight = 6.5;
 const placeKey = () => key.position.set(Math.sin(keyAngle) * 4, keyHeight, Math.cos(keyAngle) * 4);
 function applyLight(name) {
   const L = LIGHTS[name];
@@ -173,11 +226,12 @@ function applyLight(name) {
   poolMat.map = poolFor(name); poolMat.needsUpdate = true;
   pool.scale.setScalar(name === 'spot' ? 0.8 : 1);
   shadowMat.opacity = L.shadow;
+  fogGroup.visible = moon.visible = name === 'pumpkin';
   renderer.toneMappingExposure = L.exposure;
   document.body.dataset.light = name;
   placeKey();
 }
-applyLight('studio');
+applyLight('pumpkin');
 
 /* ---------- 材質 ---------- */
 const M = {
@@ -189,9 +243,9 @@ const M = {
   rubber: new THREE.MeshStandardMaterial({ color: 0x1b1c1f, roughness: 0.9 }),
   pcb: new THREE.MeshStandardMaterial({ color: 0x1f2a26, roughness: 0.6, metalness: 0.2 }),
   gold: new THREE.MeshStandardMaterial({ color: 0xc9a456, roughness: 0.35, metalness: 1 }),
-  lens: new THREE.MeshPhysicalMaterial({ color: 0x0b0e12, roughness: 0.04, clearcoat: 1 }),
+  lens: new THREE.MeshPhysicalMaterial({ color: 0x0b0e12, roughness: 0.04, clearcoat: 1, emissive: GREEN, emissiveIntensity: 0.9 }),
   hose: new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.75, metalness: 0.2 }),
-  visor: new THREE.MeshPhysicalMaterial({ color: 0x0d1014, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.04, transparent: true, envMapIntensity: 1.4 }),
+  visor: new THREE.MeshPhysicalMaterial({ color: 0x0d1014, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.04, transparent: true, envMapIntensity: 1.4, emissive: GREEN, emissiveIntensity: 0.35 }),
 };
 M.shell2 = M.shell.clone(); M.shell2.color.set(0xb9bcc1); M.shell2.roughness = 0.48;
 M.pack = M.shell.clone(); M.pack.color.set(0x8f949b); Object.assign(M.pack, { roughness: 0.4, metalness: 0.35, clearcoat: 0.4 });
@@ -201,7 +255,7 @@ const MATMAP = { shell: M.shell, shell2: M.shell2, pack: M.pack, graphite: M.gra
   glass: M.glass, visor: M.visor, accent: accentGlow, pcb: M.pcb, gold: M.gold, hose: M.hose, lens: M.lens };
 const SHELLS = new Set([M.shell, M.shell2, M.pack, M.glass, M.visor]);
 const xrayMat = new THREE.ShaderMaterial({ // X 光：外殼邊緣發一圈冷色光（菲涅耳）
-  uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(0x8fb8ff) } },
+  uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(0xa77bff) } },
   vertexShader: `varying vec3 vN; varying vec3 vV;
     void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0);
       vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
@@ -224,7 +278,8 @@ robot.add(gltf.scene);
 const moduleOf = (o) => { while (o && o.userData.module === undefined) o = o.parent; return o; };
 gltf.scene.traverse((o) => {
   if (o.userData.module !== undefined) {
-    const accent = new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 0.2, roughness: 0.35, metalness: 0.1 });
+    const eyeCore = o.userData.module <= 1 ? GREEN : accentHex; // 01 視覺（眼）、02 核心：毒綠；其餘跟著主色
+    const accent = new THREE.MeshStandardMaterial({ color: eyeCore, emissive: eyeCore, emissiveIntensity: 0.2, roughness: 0.35, metalness: 0.1 });
     modules[o.userData.module] = { i: o.userData.module, group: o, accent, glow: 0.2 };
   }
 });
@@ -271,6 +326,13 @@ const iris = [...Array(10)].map((_, b) => byName('iris' + b)).filter(Boolean);
 iris.forEach((b) => (b.userData.bx = b.position.x));
 const spinners = [['core_gear', 1], ['core_gear2', -2]].map(([n, k]) => ({ o: byName(n), k })).filter((s) => s.o)
   .map((s) => ({ ...s, q0: s.o.quaternion.clone() }));
+for (const sp of spinners) { // 核心齒輪：不是強調色材質的，換成帶毒綠自發光的複本（不動共用材質）
+  sp.o.traverse((m) => {
+    if (!m.isMesh || SHELLS.has(m.material) || modules.some((x) => x && x.accent === m.material)) return;
+    m.material = m.material.clone();
+    if (m.material.emissive) { m.material.emissive.set(GREEN); m.material.emissiveIntensity = 0.45; }
+  });
+}
 const memBoards = [0, 1, 2, 3].map((k) => byName('mem_board' + k)).filter(Boolean);
 memBoards.forEach((b) => (b.userData.baseY = b.position.y));
 const dishNode = byName('radar_dish');
@@ -417,7 +479,7 @@ if (PLAY) {
   const lightSw = $('lightSw'), glowSw = $('glowSw');
   lightSw.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; applyLight(b.dataset.light); press(lightSw, 'light', b.dataset.light); });
   glowSw.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; setAccent(parseInt(b.dataset.glow, 16)); press(glowSw, 'glow', b.dataset.glow); });
-  press(lightSw, 'light', 'studio'); press(glowSw, 'glow', '19c27f');
+  press(lightSw, 'light', 'pumpkin'); press(glowSw, 'glow', '');
   const ang = $('plAngle');
   const readAngle = () => { keyAngle = THREE.MathUtils.degToRad(+ang.value); placeKey(); };
   ang.addEventListener('input', readAngle);
@@ -523,6 +585,7 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  placeMoon();
   measureKeys();
 }
 addEventListener('resize', resize);
@@ -614,6 +677,7 @@ function tick() {
     mod.accent.emissiveIntensity = mod.glow;
   });
   accentGlow.emissiveIntensity = PLAY && pulseOn ? 0.5 + Math.sin(time * 2.2) * 0.25 : 0.5;
+  if (fogGroup.visible) fogLayers.forEach((f, i) => { f.rotation.z += dt * 0.012 * (i % 2 ? -1 : 1); });
 
 
   // 首頁捲到淺色規格段、整個蓋住舞台時就不畫
