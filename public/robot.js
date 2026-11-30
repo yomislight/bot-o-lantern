@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { t, bot, applyLang, getLang } from './i18n.js?v=4';
+import { t, bot, applyLang, getLang } from './i18n.js?v=5';
 
 const V3 = THREE.Vector3;
 const PLAY = document.body.dataset.mode === 'play';
@@ -255,13 +255,16 @@ const MATMAP = { shell: M.shell, shell2: M.shell2, pack: M.pack, graphite: M.gra
   glass: M.glass, visor: M.visor, accent: accentGlow, pcb: M.pcb, gold: M.gold, hose: M.hose, lens: M.lens };
 const SHELLS = new Set([M.shell, M.shell2, M.pack, M.glass, M.visor]);
 const xrayMat = new THREE.ShaderMaterial({ // X 光：外殼邊緣發一圈冷色光（菲涅耳）
-  uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(0xa77bff) } },
-  vertexShader: `varying vec3 vN; varying vec3 vV;
+  uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(0xa77bff) }, uScanY: { value: 0.93 } },
+  vertexShader: `varying vec3 vN; varying vec3 vV; varying float vWY;
     void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0);
+      vWY = (modelMatrix*vec4(position,1.0)).y;
       vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
-  fragmentShader: `uniform float uOpacity; uniform vec3 uColor; varying vec3 vN; varying vec3 vV;
+  fragmentShader: `uniform float uOpacity; uniform vec3 uColor; uniform float uScanY; varying vec3 vN; varying vec3 vV; varying float vWY;
     void main(){ float d = clamp(1.0-abs(dot(normalize(vN),normalize(vV))), 0.0, 1.0);
-      gl_FragColor = vec4(uColor, (0.03 + pow(d, 2.2)*0.6)*uOpacity); }`,
+      float b = (vWY-uScanY)/0.07; float band = exp(-b*b);                 // 掃描帶：高度由 uScanY 決定
+      float lines = 0.75 + 0.25*step(0.5, fract(vWY*60.0));               // 帶內細橫紋
+      gl_FragColor = vec4(mix(uColor, vec3(0.86,0.8,1.0), band), (0.03 + pow(d, 2.2)*0.6 + band*0.35*lines)*uOpacity); }`,
   transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
 });
 
@@ -326,11 +329,12 @@ const iris = [...Array(10)].map((_, b) => byName('iris' + b)).filter(Boolean);
 iris.forEach((b) => (b.userData.bx = b.position.x));
 const spinners = [['core_gear', 1], ['core_gear2', -2]].map(([n, k]) => ({ o: byName(n), k })).filter((s) => s.o)
   .map((s) => ({ ...s, q0: s.o.quaternion.clone() }));
+const spinMats = [];
 for (const sp of spinners) { // 核心齒輪：不是強調色材質的，換成帶毒綠自發光的複本（不動共用材質）
   sp.o.traverse((m) => {
     if (!m.isMesh || SHELLS.has(m.material) || modules.some((x) => x && x.accent === m.material)) return;
     m.material = m.material.clone();
-    if (m.material.emissive) { m.material.emissive.set(GREEN); m.material.emissiveIntensity = 0.45; }
+    if (m.material.emissive) { m.material.emissive.set(GREEN); m.material.emissiveIntensity = 0.45; spinMats.push(m.material); }
   });
 }
 const memBoards = [0, 1, 2, 3].map((k) => byName('mem_board' + k)).filter(Boolean);
@@ -374,8 +378,9 @@ let eyeI = 0;
 /* ---------- 光色：模組、介面強調色一起換 ---------- */
 function setAccent(hex) {
   accentHex = hex;
-  const c = new THREE.Color(hex);
-  for (const m of modules) { m.accent.color.copy(c); m.accent.emissive.copy(c); }
+  const c = new THREE.Color(hex), green = new THREE.Color(GREEN);
+  // 01 視覺、02 核心保持毒綠，只有選「毒綠」時才跟著主色（F6.2）
+  for (const m of modules) { const col = m.i <= 1 ? green : c; m.accent.color.copy(col); m.accent.emissive.copy(col); }
   accentGlow.color.copy(c); accentGlow.emissive.copy(c);
   document.documentElement.style.setProperty('--accent', '#' + c.getHexString());
 }
@@ -509,7 +514,7 @@ if (PLAY) {
   const lightSw = $('lightSw'), glowSw = $('glowSw');
   lightSw.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; applyLight(b.dataset.light); press(lightSw, 'light', b.dataset.light); });
   glowSw.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; setAccent(parseInt(b.dataset.glow, 16)); press(glowSw, 'glow', b.dataset.glow); });
-  press(lightSw, 'light', 'pumpkin'); press(glowSw, 'glow', '');
+  press(lightSw, 'light', 'pumpkin'); press(glowSw, 'glow', 'ff7a1a');
   const ang = $('plAngle');
   const readAngle = () => { keyAngle = THREE.MathUtils.degToRad(+ang.value); placeKey(); };
   ang.addEventListener('input', readAngle);
@@ -628,7 +633,8 @@ const tmp = new V3();
 const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const hotEl = $('hotspot'), hotNo = $('hotNo'), tearCount = $('tearCount'), plParts = $('plParts');
 const specsEl = $('specs');
-let irisOpen = 0, gearAng = 0, lastSel = -1, lastCount = -1;
+let irisOpen = 0, gearAng = 0, lastSel = -1, lastCount = -1, beatPh = 0, lastRpm = -1;
+const rpmEl = $('plRpm');
 
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -675,6 +681,9 @@ function tick() {
   M.visor.opacity = 0.94 * op; M.visor.depthWrite = op > 0.6;
   M.glass.transmission = 1 - cur.x * 0.6;
   xrayMat.uniforms.uOpacity.value = cur.x;
+  // 幽靈視覺：掃描帶每 4 秒由頭頂掃到腳底；減少動態時固定在半身高度
+  xrayMat.uniforms.uScanY.value = REDUCED ? 0.93 : 1.95 - ((time * 0.25) % 1) * 2.05;
+  const ghost = 1 + 0.6 * Math.min(1, cur.x * 2); // X 光 > 0.5 時，內部發光至少 1.6 倍
   for (const s of shells) { s.castShadow = op > 0.5 && s.material !== M.glass; s.children[0].visible = cur.x > 0.01; }
 
   // 拆解：零件依 order 一件一件鬆脫，帶一點弧線和翻轉
@@ -705,13 +714,26 @@ function tick() {
     eyeI += (want - eyeI) * k(REDUCED ? 5 : 4);
     eye.opacity = eyeI * (REDUCED ? 1 : 1 + 0.1 * Math.sin(time * 14.1) * Math.sin(time * 5.3));
   }
+  // 心跳：待機 66 bpm，選到 02 核心時 +15%；兩拍（lub-dub）包絡。減少動態時發光固定。
+  const bpm = 66 * (1 + 0.15 * selW[1]);
+  beatPh = (beatPh + dt * bpm / 60) % 1;
+  const pulse = (c, w) => Math.exp(-(((beatPh - c) / w) ** 2));
+  const beat = REDUCED ? 0.35 : Math.min(1, pulse(0.08, 0.05) + 0.7 * pulse(0.34, 0.06));
+  coreSpeed += (0.5 * bpm / 66 - coreSpeed) * k(3);
+  const rpm = Math.round(coreSpeed * 60 / (Math.PI * 2));
+  if (rpm !== lastRpm) { if (rpmEl) rpmEl.textContent = rpm; lastRpm = rpm; }
   modules.forEach((mod, i) => {
-    const base = PLAY ? (pulseOn ? 0.45 + Math.sin(time * 2.2 + i * 1.3) * 0.3 : 0.35) : 0.2;
-    const g = base + selW[i] * (1.1 + Math.sin(time * 3) * 0.15);
+    const wob = pulseOn && !REDUCED;
+    const base = PLAY ? (wob ? 0.45 + Math.sin(time * 2.2 + i * 1.3) * 0.3 : 0.35) : 0.2;
+    let g = base + selW[i] * (1.1 + (REDUCED ? 0 : Math.sin(time * 3) * 0.15));
+    if (i === 1 && (!PLAY || pulseOn)) g += beat * 0.7;
+    g *= ghost;
     mod.glow += (g - mod.glow) * k(4);
     mod.accent.emissiveIntensity = mod.glow;
   });
-  accentGlow.emissiveIntensity = PLAY && pulseOn ? 0.5 + Math.sin(time * 2.2) * 0.25 : 0.5;
+  const spinE = (0.45 + (i1 => (i1 && (!PLAY || pulseOn) ? beat * 0.5 : 0))(modules[1])) * ghost;
+  for (const m of spinMats) m.emissiveIntensity = spinE;
+  accentGlow.emissiveIntensity = (PLAY && pulseOn && !REDUCED ? 0.5 + Math.sin(time * 2.2) * 0.25 : 0.5) * ghost;
   if (fogGroup.visible) fogLayers.forEach((f, i) => { f.rotation.z += dt * 0.012 * (i % 2 ? -1 : 1); });
 
 

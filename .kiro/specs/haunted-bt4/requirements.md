@@ -72,6 +72,7 @@ MVP total ≈ 18–22 h. That fits two working days (Dec 1–2), leaving Dec 3 f
 
 ## F3. Ghost Vision (X-ray becomes a spectral scan)
 
+Status: done (gear trails not built; not in acceptance).
 - **Visitor sees:** the X-ray chapter turns the shell into a pale violet ghost: a fresnel rim, a scan band that sweeps from head to feet, internals (gears, rings, memory boards) glowing from inside in their module colours, and faint trails behind the rotating gears.
 - **Function:** shows what is inside and which module is which. The scan band doubles as a progress cue for the X-ray chapter.
 - **Code touched:** `xrayMat` shader (robot.js 257–267) gets a vertical scan uniform and a noise-free banding term; X-ray block in `tick()` (642–649); module accent materials raised when `cur.x` rises; spinner emissive (329–335). Colour from `--accent2`.
@@ -113,6 +114,7 @@ MVP total ≈ 18–22 h. That fits two working days (Dec 1–2), leaving Dec 3 f
 
 ## F6. Pumpkin swatch and Halloween glow colours (play page)
 
+Status: done.
 - **Visitor sees:** a "Pumpkin Night" swatch, highlighted at load, as the first lighting choice; glow swatches replaced by Pumpkin, Witch purple, Toxic green and Moon.
 - **Function:** fixes a visible bug (the default scene has no swatch, so nothing is highlighted) and makes the glow control match the palette.
 - **Code touched:** `play.html` lightSw and glowSw; `i18n.js` (`pl.l.pumpkin`, `pl.g.*`); `setAccent` (robot.js 345) so it can leave the eye and core green (take an option); `.sw-pumpkin` CSS already exists.
@@ -125,6 +127,7 @@ MVP total ≈ 18–22 h. That fits two working days (Dec 1–2), leaving Dec 3 f
 
 ## F7. Heartbeat core and live readout
 
+Status: done.
 - **Visitor sees:** the chest core pulses with a two-beat heartbeat envelope, and the play readout "Core speed" shows a live value instead of a dead 0 rpm. Selecting module 02 raises the beat slightly.
 - **Function:** fixes the dead `#plRpm` readout and makes the core readable as a state light (idle, selected, released).
 - **Code touched:** `coreSpeed` (robot.js line 19, 665), module glow block (664–683), write `#plRpm` when changed; later drives F12.
