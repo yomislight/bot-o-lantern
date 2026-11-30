@@ -1,51 +1,53 @@
-# Tasks: Haunted Bot Workshop (v1)
+# Tasks: Bot-o-Lantern (v1)
 
 Model tags: **haiku** = simple edit, **sonnet** = 3D/engine/logic. Deadline 2026-12-04 07:00 JST.
+Order: vertical slice (pumpkin only) → other kinds → rarity and legendary shaders → stretch.
 
-## Day 0 (Nov 30 night): setup
-- [ ] 1. Update steering `product.md` (done in spec run) and add steering `parts.md` with node/socket/material rules from design §3. `haiku` (R10, R1)
-- [ ] 2. Create `.kiro/agents/blender-3d.json` custom agent profile. `haiku` (R11)
-- [ ] 3. Create hooks `js-syntax.json` and `brand-scan.json`, plus `scripts/brand-scan.mjs`. `haiku` (R11)
-- [ ] 4. Blender: one test bot (body_robot + head_pumpkin + eyes) with clay material, render check of the cute look. `sonnet` (R1.10)
+## Phase 0: setup (Nov 30 night)
+- [ ] 1. Steering `parts.md`: part/socket/material rules from design §2. `haiku` (R1)
+- [ ] 2. `.kiro/agents/blender-3d.json`. `haiku` (R12)
+- [ ] 3. Hooks `js-syntax.json`, `brand-scan.json`, `scripts/brand-scan.mjs`. `haiku` (R11, R12)
+- [ ] 4. Generate the pumpkin bot (image-to-3D), write `tools/asset-pipeline/split_bot.py`, split into six parts with sockets, export `bots.glb` (pumpkin only), log in PROVENANCE (dated). `sonnet` (R1)
 
-## Day 1 (Dec 1): part library
-- [ ] 5. Blender: model 3 bodies with sockets. `sonnet` (R1.3, R1.6)
-- [ ] 6. Blender: model 3 heads with `sock_hat`, `sock_eyes`. `sonnet` (R1.2, R1.7)
-- [ ] 7. Blender: eyes set with lids. `sonnet` (R1.5)
-- [ ] 8. Blender: 5 accessories with `userData.socket`, `fit`. `sonnet` (R1.4)
-- [ ] 9. Blender: named materials, `order`/`off` extras, export Draco GLB, check size < 2 MB. `sonnet` (R1.8, R1.9)
-- [ ] 10. Append the GLB generation to `PROVENANCE.md` (dated, extend only). `haiku` (R10.2)
+## Phase 1: vertical slice, pumpkin parts (Dec 1)
+- [ ] 5. `bots.js`: recipe, `DEFAULT`, encode/decode, `traits(serial)` stub with pumpkin-only tables. `sonnet` (R5)
+- [ ] 6. `i18n.js`: `build.*`, `lab.*`, `claim.*`, `name.*` keys zh + en. `haiku` (R7)
+- [ ] 7. `workshop.js`: load GLB, `assemble`, sockets, colour and eye tint, expressions. `sonnet` (R2)
+- [ ] 8. Stitch animation (fly-in + seam ring), reduced-motion snap. `sonnet` (R2.2, R8)
+- [ ] 9. `build.html` + CSS: lab table, dock tabs, chips, lever, aria, live region. `haiku` (R2.6, R8.2)
+- [ ] 10. Lever, lightning, wake sequence, eyes track cursor (Build mode serial). `sonnet` (R3)
+- [ ] 11. Claim screen: step-out, serial, name, tagline, traits. `localName` generator. `sonnet` (R4.1, R4.2)
+- [ ] 12. `claim.js`: avatar PNG 512/1024 (transparent), cover card PNG. `sonnet` (R4.3)
+- [ ] 13. Share link (`#s`, `#c`), share view, title/description, "Make your own". `sonnet` (R4.4–4.6)
+- [ ] 14. `embed.html` + copy-snippet field. `sonnet` (R6, R4.4)
+- [ ] 15. Property tests `tests/props.test.mjs` (build-code round-trip, serial→traits determinism, i18n parity), `node --test` passes. `sonnet` (R12.2)
 
-## Day 2 (Dec 2): engine and builder
-- [ ] 11. `recipe.js`: pack/unpack, `DEFAULT`, `decode` returns null on error. `sonnet` (R3.2–3.4)
-- [ ] 12. `i18n.js`: add `build.*`, `name.*`, `card.*` keys in zh and en. `haiku` (R6)
-- [ ] 13. `recipe.js`: `localName` seeded generator using i18n word lists. `sonnet` (R3.5, R3.6)
-- [ ] 14. `tests/props.test.mjs` with fast-check (design §12), `node --test` passes. `sonnet` (R11.2)
-- [ ] 15. Extract or copy lights, fog, moon, xray into `engine.js`. `sonnet` (R2.8, R12)
-- [ ] 16. `workshop.js`: load GLB, `assemble(recipe)`, socket snapping, colour and eye tint. `sonnet` (R2.2, R2.3)
-- [ ] 17. Expressions table and lid/eye pose. `sonnet` (R2.5)
-- [ ] 18. `build.html` + CSS: stage, dock tabs, chips, buttons, aria and live region. `haiku` (R2.1, R2.9, R7.2)
-- [ ] 19. Wire UI to recipe state, update URL hash on change. `sonnet` (R2.2, R3.2)
-- [ ] 20. Ghost Vision toggle and Teardown (float apart / reassemble). `sonnet` (R2.6, R2.7)
-- [ ] 21. Heartbeat glow and reduced-motion handling for all loops. `sonnet` (R7.1, R12)
-- [ ] 22. Pause rendering on `visibilitychange`; click-only picking. `haiku` (R8.2, R8.3)
+## Phase 2: other kinds (Dec 2)
+- [ ] 16. Generate ghost and bat bots, split, add to `bots.glb`, size < 4 MB, PROVENANCE entry. `sonnet` (R1)
+- [ ] 17. Cross-kind fit (neck/base scale), 3×3 head/body grid check. `sonnet` (R1.2)
+- [ ] 18. Held items (bucket + two more) and witch hat accessory. `sonnet` (R1.2)
+- [ ] 19. Ghost Vision, Teardown, lighting presets in the lab. `sonnet` (R2.5)
 
-## Day 3 (Dec 3): generate, share, polish
-- [ ] 23. Generate button: name + line display, localStorage cache. `sonnet` (R3.1, R3.5)
-- [ ] 24. `functions/api/name.js` Workers AI with validation, caps; `AI` binding in `wrangler.toml`; client 4 s timeout and fallback. `sonnet` (R3.7–3.9)
-- [ ] 25. Card PNG export and Download button. `sonnet` (R3.10)
-- [ ] 26. Share view (hash with valid code), title/description, "Make your own" CTA. `sonnet` (R4)
-- [ ] 27. Landing: change `index.html` hero to the workshop pitch with CTA to builder; move BT-4 story link to "founder bot" if cheap. `haiku` (R12)
-- [ ] 28. Fix known copy issues: `foot.disc`, meta description, trading wording. `haiku` (R10.1)
-- [ ] 29. Remove `window.__bot`, delete `market.js`, bump all `?v=`. `haiku` (R13)
-- [ ] 30. Mobile check at 375 px, fps check, tune lighting for soft matte look. `sonnet` (R8.1, R2.9)
-- [ ] 31. Stretch: D1 table, `functions/api/bots.js`, gallery section. `sonnet` (R5)
+## Phase 3: rarity and legendary (Dec 3)
+- [ ] 20. Full trait tables, tiers, `traits(serial)` for all kinds. `sonnet` (R5.1–5.2)
+- [ ] 21. Random summon mode on the lever, serial display `#0042`, tier on claim and card. `sonnet` (R3.2, R5.5)
+- [ ] 22. Golden shader first, then holographic, glow-in-the-dark. Legendary reveal sequence. `sonnet` (R1.4, R3.3)
+- [ ] 23. Rarity distribution property test within tolerance. `sonnet` (R5.3, R12.2)
+- [ ] 24. Landing hero rewrite ("Give your AI bot a body."), fix known copy issues (`foot.disc`, meta description). `haiku` (R11.1)
+- [ ] 25. Remove `window.__bot`, delete `market.js`, pause on `visibilitychange`, bump all `?v=`. `haiku` (R13, R9)
+- [ ] 26. Mobile check at 375 px, fps check, tune lighting. `sonnet` (R9, R2.6)
 
-## Day 4 (Dec 4 before 07:00)
-- [ ] 32. README "How Kiro was used" (spec, steering, hooks, MCP, agent, property tests). `haiku` (R11)
-- [ ] 33. Run brand scan, `node --check`, `node --test`; fix findings. `haiku` (R10, R11)
-- [ ] 34. Deploy to Cloudflare Pages, test a share link on a phone, record demo. `haiku`
-- [ ] 35. Submit with a 1-line cut list noting anything dropped (gallery, scarf, bat head). `haiku`
+## Phase 4: finish (Dec 4 before 07:00)
+- [ ] 27. README: pitch, "How Kiro was used", roadmap note "Halloween is the first costume pack". `haiku` (R12)
+- [ ] 28. Run brand scan, `node --check`, `node --test`; fix findings. `haiku` (R11, R12)
+- [ ] 29. Deploy to Cloudflare Pages, test share link, embed and PNG on a phone, record demo. `haiku`
+- [ ] 30. Submit with a 1-line cut list. `haiku`
+
+## Stretch (only after 28 passes, in order)
+- [ ] S1. `/api/persona` Workers AI: name, personality, system-prompt snippet; local fallback. `sonnet`
+- [ ] S2. Wake-up clip, canvas `MediaRecorder` WebM. `sonnet`
+- [ ] S3. GLB download and phone AR. `sonnet`
+- [ ] S4. D1 gallery wall with tier filter. `sonnet`
 
 ## Cut order if late
-Gallery (31) → `acc_scarf` → `head_bat` → AI naming (24, keep local) → legacy BT-4 link.
+Stretch → glow shader → holo shader → bat kind → extra held items → legacy BT-4 link.

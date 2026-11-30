@@ -1,87 +1,87 @@
-# Requirements: Haunted Bot Workshop (v1)
+# Requirements: Bot-o-Lantern (v1)
 
-Deadline: 2026-12-04 07:00 JST. Working name "Haunted Bot Workshop".
-Supersedes `.kiro/specs/haunted-bt4/` (carry-overs listed in R12).
+Deadline: 2026-12-04 07:00 JST. Pitch: "Give your AI bot a body."
+Supersedes `.kiro/specs/haunted-bt4/` (carry-overs in R12).
 
-Glossary: **Part** = a named GLB node (head, body, accessory, eyes). **Socket** = an empty on a body or head where a part attaches. **Recipe** = the set of choices that defines one bot. **Code** = the compact URL encoding of a recipe.
+Glossary: **Part** = named GLB node. **Socket** = empty where a part attaches. **Recipe** = the choices that define one bot. **Build code** = compact URL encoding of a recipe. **Serial** = number 0..9999 shown as `Bot-o-Lantern #0042`; it maps deterministically to a recipe. **Trait** = one recipe field. **Tier** = common / rare / legendary.
+
+Users: people who publish AI bots (bot marketplaces, chat-app bots, support bots), indie devs, small brands and streamers who need a distinctive mascot but cannot do 3D.
 
 ## R1 Part library
-1. The GLB `public/models/parts.glb` SHALL contain every part as a separate named node.
-2. The GLB SHALL contain heads: pumpkin, ghost, bat.
-3. The GLB SHALL contain bodies: round robot, floating ghost, small bat body.
-4. The GLB SHALL contain accessories: witch hat, cape, candy bucket, scarf, bolts.
-5. The GLB SHALL contain an eyes part whose colour can be changed at runtime.
-6. Each body SHALL expose sockets (empties) named `sock_head`, `sock_hat`, `sock_back`, `sock_neck`, `sock_hand`, `sock_side`.
-7. Each head SHALL expose a `sock_hat` socket and a `sock_eyes` socket.
-8. The GLB SHALL use untextured clay/vinyl materials only (no image textures).
-9. The GLB SHALL be smaller than 2 MB.
-10. All characters SHALL be original designs. Style: big head, rounded body, stubby limbs, large eyes, matte soft materials.
+1. Source art SHALL be image-to-3D bots (pumpkin, ghost, bat), split by `tools/asset-pipeline/split_bot.py` into `part_head`, `part_body`, `part_arm_L`, `part_arm_R`, `part_leg_L`, `part_leg_R`, each with sockets (head, arms, legs, `sock_hat`, `sock_hand`, `sock_eyes`).
+2. Heads, bodies and held items SHALL be swappable across kinds. The witch hat SHALL be an optional accessory.
+3. Main colour and eye-glow colour SHALL be recoloured in the browser (named tintable materials).
+4. Legendary finishes SHALL be shader variants: golden (pumpkin), holographic (ghost), glow-in-the-dark (bat).
+5. Parts SHALL ship in `public/models/` GLBs totalling under 4 MB (Draco, one shared texture atlas per kind allowed).
+6. All characters SHALL be original. Style: chunky clay/vinyl toy, big head, stubby limbs, big eyes, soft matte.
 
-## R2 Builder
-1. WHEN the builder page loads, THE SYSTEM SHALL show a live 3D preview of a default bot.
-2. WHEN the user selects a head, body, accessory, main colour, eye colour or expression, THE SYSTEM SHALL update the preview within 200 ms.
-3. THE SYSTEM SHALL attach any head or accessory to any body through sockets without manual adjustment.
-4. THE SYSTEM SHALL offer at least 6 main colours and 6 eye colours from the Pumpkin Night palette family.
-5. THE SYSTEM SHALL offer at least 4 expressions (for example happy, sleepy, spooky, surprised).
-6. WHEN the user turns on Ghost Vision, THE SYSTEM SHALL show the bot in x-ray.
-7. WHEN the user turns on Teardown, THE SYSTEM SHALL float the parts apart, and WHEN turned off SHALL reassemble them.
-8. THE SYSTEM SHALL support lighting presets (existing `LIGHTS` schema).
-9. WHILE the viewport is 375 px wide or more, THE SYSTEM SHALL keep all builder controls reachable by touch and keyboard.
+## R2 Assembly table (step 1)
+1. WHEN the page loads, THE SYSTEM SHALL show a lab table with a default bot.
+2. WHEN the user picks a head, body, held item, main colour, eye colour or expression, THE SYSTEM SHALL update the preview within 200 ms, attaching the part with a stitch animation.
+3. THE SYSTEM SHALL attach any head, body or item through sockets without manual adjustment.
+4. THE SYSTEM SHALL offer at least 6 main colours, 6 eye colours and 4 expressions from the Pumpkin Night family.
+5. Ghost Vision (x-ray), Teardown and lighting presets SHALL remain available.
+6. Controls SHALL be reachable by touch and keyboard at 375 px width.
 
-## R3 Generate
-1. WHEN the user presses Generate, THE SYSTEM SHALL produce a bot deterministically from the recipe.
-2. THE SYSTEM SHALL encode the recipe as a Code in the URL (hash or query) of at most 24 characters.
-3. FOR ALL valid recipes, decode(encode(r)) SHALL equal r.
-4. IF a Code is malformed or has out-of-range values, THEN THE SYSTEM SHALL fall back to the default recipe and SHALL NOT throw.
-5. THE SYSTEM SHALL generate a name and a one-line personality from the recipe.
-6. THE local name generator SHALL return the same name and line for the same recipe and language.
-7. WHERE Cloudflare Workers AI is available, THE SYSTEM SHALL request a name and personality from `/api/name`.
-8. IF the AI request fails, times out after 4 s, or the device is offline, THEN THE SYSTEM SHALL use the local generator and SHALL show no error.
-9. THE `/api/name` endpoint SHALL accept only a valid recipe, limit output length, and return plain text (no HTML).
-10. WHEN the user presses Download, THE SYSTEM SHALL save a PNG card (canvas) with the bot render, name, line and site name.
+## R3 Power on = Generate (step 2)
+1. WHEN the user pulls the lever (click, drag or keyboard Enter/Space), THE SYSTEM SHALL play lightning, then wake the bot: eyes light and follow the cursor (or a slow idle look on touch).
+2. The lever SHALL be the only Generate action. It SHALL work in two modes: **Build** (current recipe) and **Random summon** (random serial).
+3. WHEN a summon rolls a legendary trait, THE SYSTEM SHALL play a distinct reveal (longer strike, finish shader shown).
+4. WHEN Build mode is used, THE SYSTEM SHALL assign the next free serial for this browser and store it in `localStorage`.
 
-## R4 Share view
-1. WHEN a user opens a URL containing a valid Code, THE SYSTEM SHALL show that bot with its name and line.
-2. THE share view SHALL offer "Make your own", which opens the builder.
-3. THE share view SHALL set page title and description from the bot name.
+## R4 Claim (step 3)
+1. THE bot SHALL step out showing serial, name, tagline, tier and trait list.
+2. Name and tagline SHALL be deterministic from the recipe and language (local generator). No free text goes to AI.
+3. THE SYSTEM SHALL offer MVP downloads: transparent PNG avatar at 512 and 1024 px; landscape cover card PNG with name, tagline, serial, tier and traits.
+4. THE SYSTEM SHALL offer a share link (`#s=<serial>` or `#c=<build code>`) and a one-line embed snippet (`<iframe>` of `embed.html`, which shows the live 3D bot).
+5. IF a link or code is malformed or out of range, THEN THE SYSTEM SHALL use the default recipe and SHALL NOT throw.
+6. THE share view SHALL show the bot with its card and a "Make your own" CTA, and set page title and description from the bot name.
 
-## R5 Gallery (stretch)
-1. WHERE the gallery is enabled, WHEN the user chooses Publish, THE SYSTEM SHALL store the Code, name and line in D1.
-2. THE gallery SHALL list the 24 most recent bots.
-3. IF the honeypot field is filled, THEN THE SYSTEM SHALL discard the submission silently.
-4. THE system SHALL rate-limit publishing per client.
+## R5 Traits, serial and rarity
+1. FOR ALL serials 0..9999, `traits(serial)` SHALL be deterministic (seeded PRNG, no `Math.random`).
+2. Each trait value SHALL have a tier. Bot tier = highest tier among its traits.
+3. Over many serials, tier frequencies SHALL stay within tolerance of the target weights (design §5).
+4. FOR ALL valid recipes, `decode(encode(r))` SHALL equal r. Build code SHALL be at most 24 characters.
+5. Tier SHALL be shown on the card and on the claim screen.
+6. THE product SHALL have no accounts, payments, trading or ownership claims. Serials are display identifiers only.
 
-## R6 i18n
-1. All new UI strings SHALL exist in both `zh` and `en`.
-2. THE key sets of `STR.zh` and `STR.en` SHALL be identical.
-3. Dynamic copy SHALL re-render on `langchange`.
+## R6 Embed
+1. `embed.html?s=` or `?c=` SHALL render only the live bot (transparent or dark background), idle look-at-cursor, no controls, under 1 s to first frame on cached assets.
 
-## R7 Accessibility and motion
-1. WHEN `prefers-reduced-motion: reduce` is set, THE SYSTEM SHALL disable idle sway, fog drift, teardown animation (jump to end state) and heartbeat pulse.
-2. THE canvas stage SHALL have an `aria-label`. Status changes SHALL use a live region.
-3. All controls SHALL have a visible focus ring.
+## R7 i18n
+1. All UI strings SHALL exist in `zh` and `en`; key sets SHALL be identical.
+2. Dynamic copy SHALL re-render on `langchange`.
 
-## R8 Performance
-1. THE builder SHALL render at 30 fps or better on a mid-range phone.
-2. THE system SHALL pause rendering WHILE the tab is hidden.
-3. THE pointer hover SHALL NOT raycast per move over high-poly meshes.
+## R8 Accessibility and motion
+1. WHEN `prefers-reduced-motion: reduce` is set, THE SYSTEM SHALL skip lightning flash, stitch tween, idle sway, fog drift and teardown tween (jump to end state). The lever SHALL still work.
+2. Canvas stage SHALL have `aria-label`; state changes SHALL use a live region; all controls SHALL show a focus ring.
 
-## R9 Visual
-1. THE palette SHALL remain Pumpkin Night (`#120a1c`, `#ff7a1a`, `#7d3cff`, `#8cff3a`, `#f4e3b0`).
-2. Every spooky effect (fog, moon, heartbeat core) SHALL serve a function.
+## R9 Performance
+1. 30 fps or better on a mid-range phone. Rendering SHALL pause while the tab is hidden.
+2. Hover SHALL NOT raycast high-poly meshes per move.
 
-## R10 Brand and provenance
-1. No third-party brand names SHALL appear in the repository or the deployed site, except in PROVENANCE.md where honesty requires them.
-2. PROVENANCE.md SHALL be extended only, never rewritten.
-3. THE reference style SHALL be described in words only, never by naming a site or product.
+## R10 Visual
+1. Palette SHALL remain Pumpkin Night (`#120a1c`, `#ff7a1a`, `#7d3cff`, `#8cff3a`, `#f4e3b0`).
+2. Every spooky element SHALL be a functional step: lab table = pick, lever and lightning = generate, bot stepping out = claim. Fog and moon stay only if they frame the bot.
 
-## R11 Kiro usage (documented in README)
-1. THE repo SHALL include spec, steering, two hooks (JS syntax check on save; brand-name scan), Blender MCP use, a custom agent profile `blender-3d`, and fast-check property tests run with node.
-2. Property tests SHALL cover: Code round-trip, name determinism, i18n key parity.
+## R11 Brand and provenance
+1. No third-party brand names in the repository or site, except in PROVENANCE.md where honesty requires them. Style references in words only.
+2. Bots are free display avatars: no accounts, payments, ownership or trading features, and no crypto vocabulary anywhere in the repo or site (brand-scan word list covers it).
+3. PROVENANCE.md SHALL be extended only. Image-to-3D source bots and AI-assisted work get dated entries.
 
-## R12 Carry-overs from haunted-bt4
-Ghost Vision x-ray, lighting presets, heartbeat core (as a glow pulse on the bot), reduced motion, i18n zh/en SHALL be kept. The BT-4 story page MAY remain as a legacy "founder bot" page only if it needs no extra work.
+## R12 Kiro usage and carry-overs
+1. README SHALL document spec, steering, hooks (JS syntax on save, brand scan), Blender MCP, `blender-3d` agent, property tests.
+2. Property tests SHALL cover: serial to traits determinism, rarity distribution within tolerance, build-code round-trip, i18n key parity.
+3. Carry over: Ghost Vision, lighting presets, reduced motion, i18n zh/en. BT-4 story page MAY stay as a legacy page at no extra cost.
 
-## R13 Legacy cleanup
-1. `window.__bot` debug hook SHALL be removed before submission.
-2. `market.js` SHALL be deleted.
+## R13 Cleanup
+`window.__bot` SHALL be removed; `market.js` SHALL be deleted.
+
+## Stretch (in this order)
+- S1 Persona prompt: Workers AI turns the bot's purpose (enum or short validated text, length-capped, plain output) into name, personality and a system-prompt snippet; 4 s timeout, local fallback, no error shown.
+- S2 Wake-up clip: canvas `MediaRecorder` WebM of the wake sequence.
+- S3 GLB download and phone AR.
+- S4 D1 gallery wall with tier filter (honeypot, rate limit, `esc()` on output).
+
+## Roadmap note (README only)
+Halloween is the first costume pack.

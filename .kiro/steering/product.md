@@ -1,58 +1,54 @@
-# Product — Haunted Bot Workshop
+# Product — Bot-o-Lantern
 
-> Direction change (2026-11-30, final): the site becomes **Haunted Bot Workshop** (working name). Active spec: `.kiro/specs/bot-workshop/`. Superseded: `.kiro/specs/haunted-bt4/` (except carry-overs) and `.kiro/specs/phantom-forge/`.
+> Direction (2026-11-30, owner-approved): **Bot-o-Lantern**. Active spec: `.kiro/specs/bot-workshop/`. Superseded: `haunted-bt4`, `phantom-forge`.
 
 ## What it is
 
-Every visitor builds and generates their own cute Halloween bot. They pick a head, body, accessories, main colour, eye colour and expression. They see it live in 3D, press Generate, and get a name, a one-line personality, a downloadable card image and a share link that reproduces the same bot.
+Pitch: **Give your AI bot a body.** A mad-scientist lab where you assemble a chunky 3D mascot, pull the lever to bring it to life, and claim it with a serial (`Bot-o-Lantern #0042`), name, tagline, tier and downloads. Kiroween 2026 Costume Contest entry; free, no account. Deadline 2026-12-04 07:00 JST.
 
-Kiroween 2026 Costume Contest entry. Judges must be able to use it free, with no account. The visitor's bot is the "costume". Deadline: 2026-12-04 07:00 JST.
+## Users
 
-## Visual style
+People who publish AI bots (bot marketplaces, chat-app bots, support bots), indie devs, small brands and streamers who need a distinctive mascot but cannot do 3D.
 
-Described in words only. Never name a site or product as a reference.
-- Chunky, cute, clay / vinyl-toy 3D characters.
-- Big heads, rounded bodies, stubby limbs, big expressive eyes.
-- Soft matte materials, soft lighting.
-- Original characters only.
+## Flow (every spooky element is a step)
 
-## Palette: Pumpkin Night (unchanged)
+1. **Assembly table**: pick head, body, held item, colours. Parts attach with a stitch animation.
+2. **Power on**: pull the lever, lightning strikes, the bot wakes (eyes light, look at the cursor). This is the Generate action. Two modes: Build (your recipe) and Random summon (rolls a serial, special reveal for legendary).
+3. **Claim**: the bot steps out with serial, name, tagline, tier, traits and downloads.
+
+## Collectible mechanics
+
+Traits with tiers (common / rare / legendary). Legendary = shader finishes: golden pumpkin, holographic ghost, glow-in-the-dark bat. A serial maps deterministically to traits (seeded PRNG). Tier is shown on the card. Bots are free display avatars: no accounts, payments, ownership or trading, and no crypto vocabulary anywhere.
+
+## Scope
+
+- MVP: part library from image-to-3D bots (pumpkin, ghost, bat) split by `tools/asset-pipeline/split_bot.py` into head / body / arms / legs with sockets; heads, bodies, held items swappable across kinds; main and eye-glow colours recoloured in the browser; optional witch hat. Claim outputs: transparent PNG avatar (512, 1024), landscape cover card, share link (serial or build code), one-line iframe embed of `embed.html`.
+- Stretch, in order: persona prompt (Workers AI, local fallback), wake-up clip (WebM), GLB download + phone AR, D1 gallery wall with tier filter.
+- Carried over: Ghost Vision, lighting presets, reduced motion, i18n zh/en.
+- Roadmap (README only): Halloween is the first costume pack.
+
+## Visual style (words only, never name a site or product)
+
+Chunky, cute clay / vinyl-toy 3D. Big heads, rounded bodies, stubby limbs, big expressive eyes, soft matte materials, soft light. Original characters only.
+
+## Palette: Pumpkin Night
 
 | Role | Colour |
 |------|--------|
 | Night background | `#120a1c` (deeper `#0a0612`) |
-| Pumpkin orange | `#ff7a1a`. Primary accent: key light, CTAs |
-| Witch purple | `#7d3cff`. Rim light, secondary accent |
-| Toxic green | `#8cff3a`. Glowing eyes and core, small highlights only |
-| Moonlight | `#f4e3b0`. Moon, warm text highlights |
+| Pumpkin orange | `#ff7a1a`, primary accent, key light, CTAs |
+| Witch purple | `#7d3cff`, rim light, secondary accent |
+| Toxic green | `#8cff3a`, glowing eyes, small highlights only |
+| Moonlight | `#f4e3b0`, warm text highlights |
 | Body text | about `#f2ece0`; muted text is a warm grey |
 
-## Scope v1
+Premium and charming, not noisy. Type: Archivo + Noto Sans TC (already loaded), no new fonts.
 
-- Part library (heads: pumpkin, ghost, bat; bodies: round robot, floating ghost, small bat; accessories: witch hat, cape, candy bucket, scarf, bolts; colour-changeable glowing eyes) modelled in Blender via MCP, in one GLB under 2 MB, untextured clay materials.
-- Builder with live preview, Ghost Vision (x-ray), teardown, lighting presets.
-- Generate: deterministic bot, compact URL code, name and personality (optional Workers AI with a local offline fallback), card PNG.
-- Share view for a share link.
-- Stretch: gallery of recent bots in D1.
-- Carried over from BT-4: Ghost Vision, lighting presets, heartbeat core, reduced motion, i18n zh/en. BT-4 may remain as a legacy "founder bot" page only if cheap.
+## Rules (keep)
 
-## Aesthetic rules
-
-- Premium and charming, not noisy. Dark purple-black scene, orange key light, purple rim light.
-- Spooky elements (low fog, moon, glowing eyes and core) must serve function: frame the bot, guide the eye, or show state.
-- Typography: Archivo (latin) + Noto Sans TC, already loaded. No new web fonts.
-
-## Brand rule (keep)
-
-No third-party brand names anywhere in the repository or deployed site (all pages, `i18n.js`, scripts, `market.js`, README). The live price panel must be removed. Names of parts and modules stay neutral and generic. The only exception is PROVENANCE.md where honesty requires it.
-
-## Provenance rule (keep)
-
-PROVENANCE.md must stay accurate. Extend only, never rewrite or omit pre-Kiro entries. Every file changed by Kiro after commit 1 must be trackable in git history. Do not backfill pre-Kiro history. The Blender-built part library and AI-assisted work are recorded in dated entries.
+- No third-party brand names anywhere except PROVENANCE.md.
+- PROVENANCE.md is extend-only; image-to-3D sources and AI-assisted work get dated entries. Every Kiro change after commit 1 must be traceable in git.
 
 ## Non-goals
 
-- No GLB upload by visitors, no accounts, no payments.
-- No free-text input sent to AI (enum values only).
-- No new dependencies at runtime. three.js stays 0.170.0 via the importmap. Dev-only `fast-check` under `tests/`.
-- No new web fonts.
+No GLB upload, accounts, payments or trading. No free-text sent to AI in the MVP. No new runtime dependencies (three.js 0.170.0 via importmap; dev-only `fast-check` under `tests/`). No new web fonts.
