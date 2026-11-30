@@ -52,3 +52,9 @@ Premium and charming, not noisy. Type: Archivo + Noto Sans TC (already loaded), 
 ## Non-goals
 
 No GLB upload, accounts, payments or trading. No free-text sent to AI in the MVP. No new runtime dependencies (three.js 0.170.0 via importmap; dev-only `fast-check` under `tests/`). No new web fonts.
+
+## Owner decisions (2026-11-30, recorded)
+
+1. **No cross-character mixing.** Pumpkin, ghost and bat are each whole. Customisation happens inside a character: palette, eye glow, finish (jelly gloss, vinyl matte, glow), accessories, mood. Head, body and item no longer cross kinds in any UI copy.
+2. **Two moods.** Landing (`index.html`) stays dark and dramatic (approved). The build lab (`build.html`) becomes a bright "pastel specimen lab" (next run).
+3. **English first.** Default language is `en` everywhere unless the visitor saved `zh` (saved preference and `?lang=` win). English copy is the source of truth.

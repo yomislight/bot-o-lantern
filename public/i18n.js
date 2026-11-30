@@ -192,13 +192,17 @@ const BOL = [
   ['land.sub', '瘋狂科學家的實驗室。組裝一隻圓滾滾的 3D 機器人，拉下拉桿，帶它回家。', 'A mad-scientist lab for chunky 3D bots. Assemble one, pull the lever, take it home.'],
   ['land.free', '免費，不用註冊', 'Free. No account.'],
   ['land.cue', '向下捲動，一盞一盞開燈', 'Scroll to switch the lab on'],
-  ['land.c0', '開場', 'Start'], ['land.c1', '組裝', 'Assemble'], ['land.c2', '通電', 'Power on'],
+  ['land.c0', '開場', 'Start'], ['land.c1', '標本', 'Specimens'], ['land.c2', '個人化', 'Make it yours'],
   ['land.c3', '拆解', 'Dissect'], ['land.c4', '帶回家', 'Take it home'], ['land.c5', '稀有度', 'Rarity'],
-  ['land.1.t', '換個頭，<br>身體照舊。', 'Swap a head.<br>Keep the body.'],
-  ['land.1.b', '南瓜、幽靈、蝙蝠。每個零件都在脖子處縫上，任何一顆頭都接得上任何一具身體。', 'Pumpkin, ghost or bat. Each part is stitched on at the neck, and any head fits any body.'],
-  ['land.2.t', '拉下拉桿，<br>叫醒它。', 'Pull the lever.<br>Wake it up.'],
-  ['land.2.b', '閃電找到頭頂，燈光閃一下，眼睛睜開。然後它會看著你，試著移動游標。', 'Lightning finds the head, the lights stutter, the eyes open. Then it watches you. Try moving your cursor.'],
+  ['land.1.t', '認識<br>這些標本。', 'Meet the<br>specimens.'],
+  ['land.1.b', '南瓜、幽靈、蝙蝠。三個完整的角色，各有各的脾氣。', 'Pumpkin, ghost and bat. Three whole characters, each with a temper of its own.'],
+  ['land.sp.pumpkin', '暖烘烘，圓滾滾，固執地開朗。', 'Warm, round, stubbornly cheerful.'],
+  ['land.sp.ghost', '安靜，輕盈，永遠半透明。', 'Quiet, weightless, always half see-through.'],
+  ['land.sp.bat', '耳朵很大，膽子很小，夜裡最機靈。', 'Big ears, small nerve, sharpest at night.'],
+  ['land.2.t', '讓它<br>變成你的。', 'Make it<br>yours.'],
+  ['land.2.b', '閃電叫醒它，接著換上三組精選配色與三種質感：果凍亮面、霧面黏土、夜光。同一隻機器人，不同的心情。', 'Lightning wakes it, then three curated palettes and three finishes take over: jelly gloss, vinyl matte, glow. Same bot, different mood.'],
   ['land.awake', '醒著，正在看你', 'Awake. Watching you.'],
+  ['land.fin.jelly', '果凍亮面', 'Jelly gloss'], ['land.fin.vinyl', '霧面黏土', 'Vinyl matte'], ['land.fin.glow', '夜光', 'Glow'],
   ['land.3.t', '把它<br>拆開看看。', 'Open it<br>up.'],
   ['land.3.b', '頭、身體、手臂和手上拿的東西，各自飄開，附上說明。再切到幽靈視覺，看穿外殼。', 'Head, body, arms and whatever it holds drift apart, each with a note. Then switch to Ghost Vision and see through the shell.'],
   ['land.4.t', '它住在<br>你的螢幕裡。', 'It lives on<br>your screen.'],
@@ -206,7 +210,7 @@ const BOL = [
   ['land.m.desk', '桌面', 'Desktop'], ['land.m.stream', '直播', 'Stream'], ['land.m.live', '直播中', 'Live'],
   ['land.5.t', '有些會<br>變成金的。', 'Some come<br>out gold.'],
   ['land.5.b', '每個序號都會擲出自己的特徵。少數是傳說級，帶著調色盤做不出來的材質。', 'Every serial rolls its own traits. A few come out legendary, with a finish no colour picker can make.'],
-  ['land.t.common', '任何顏色的霧面黏土。', 'Matte clay in any colour.'],
+  ['land.t.common', '任何配色的果凍、霧面或夜光。', 'Jelly, vinyl or glow, in any palette.'],
   ['land.t.rare', '少見的特徵組合。', 'Unusual trait combinations.'],
   ['land.t.legendary', '金色南瓜、全像幽靈、夜光蝙蝠。', 'Golden pumpkin, holographic ghost, glow-in-the-dark bat.'],
   ['land.end.t', '你的機器人<br>正在黑暗裡等你。', 'Your bot is<br>waiting in the dark.'],
@@ -237,10 +241,10 @@ for (const [k, zh, en] of BOL) { STR.zh[k] = zh; STR.en[k] = en; }
 
 const KEY = 'bt4-lang';
 const q = new URLSearchParams(location.search).get('lang');
-let lang = q === 'en' || q === 'zh' ? q : (() => { try { return localStorage.getItem(KEY); } catch { return null; } })() || 'zh';
-if (lang !== 'zh' && lang !== 'en') lang = 'zh';
+let lang = q === 'en' || q === 'zh' ? q : (() => { try { return localStorage.getItem(KEY); } catch { return null; } })() || 'en'; // English is the default; a saved choice or ?lang= wins
+if (lang !== 'zh' && lang !== 'en') lang = 'en';
 
-export const t = (k) => STR[lang][k] ?? STR.zh[k] ?? k;
+export const t = (k) => STR[lang][k] ?? STR.en[k] ?? STR.zh[k] ?? k;
 export const getLang = () => lang;
 export const bot = (i) => ({ ...BOTS[i][lang] });
 

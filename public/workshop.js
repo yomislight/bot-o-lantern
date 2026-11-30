@@ -8,7 +8,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { KINDS, MAIN_COLORS, EYE_COLORS, DEFAULT, sanitize } from './bots.js?v=2';
-import { t } from './i18n.js?v=8';
+import { t } from './i18n.js?v=9';
 
 const PART_URL = (k) => `models/parts/${k}.glb?v=1`;
 const EYE_MODE = { pumpkin: 0, ghost: 1, bat: 0 }; // 0: bright texels glow, 1: dark texels glow
@@ -72,9 +72,22 @@ async function loadKinds(onProgress) {
 }
 
 // ---------- tint material: main colour + eye glow without touching textures ----------
+// Finish looks (landing page): jelly gloss, vinyl matte, glow. Textures are kept; only the surface response changes.
+const LOOKS = {
+  jelly: { cc: 1, ccr: 0.06, rough: 0.3, glow: 0 },
+  vinyl: { cc: 0.12, ccr: 0.55, rough: 0.8, glow: 0 },
+  glow: { cc: 0.6, ccr: 0.2, rough: 0.42, glow: 0.5 },
+};
+function toPhysical(src) {
+  if (src.isMeshPhysicalMaterial || !src.isMeshStandardMaterial) return src.clone();
+  const m = new THREE.MeshPhysicalMaterial();
+  THREE.MeshStandardMaterial.prototype.copy.call(m, src);
+  m.defines = { STANDARD: '', PHYSICAL: '' }; // Standard.copy resets defines
+  return m;
+}
 function makeTint(shared) {
-  return (src, { eyes = false, box, mode = 0 }) => {
-    const m = src.clone();
+  return (src, { eyes = false, box, mode = 0, phys = false }) => {
+    const m = phys ? toPhysical(src) : src.clone();
     const u = {
       ...shared,
       uBoxMin: { value: box.min.clone() }, uBoxMax: { value: box.max.clone() },
@@ -86,14 +99,14 @@ function makeTint(shared) {
         .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nuniform vec3 uMain, uEye, uBoxMin, uBoxMax;\nuniform float uMix, uGlow, uUseEye, uMode;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nuniform vec3 uMain, uEye, uBoxMin, uBoxMax;\nuniform float uMix, uGlow, uUseEye, uMode, uBodyGlow;')
         .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 nP = (vObjPos - uBoxMin) / max(uBoxMax - uBoxMin, vec3(1e-4));
         float region = smoothstep(0.5, 0.62, nP.z) * smoothstep(0.25, 0.4, nP.y) * (1.0 - smoothstep(0.78, 0.92, nP.y));
         float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         float eyeMask = region * (1.0 - uMode) * smoothstep(0.9, 0.96, lum) * uUseEye;
         diffuseColor.rgb = mix(diffuseColor.rgb, uMain * (0.3 + 1.1 * lum), uMix * (1.0 - eyeMask));`)
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);\ntotalEmissiveRadiance += uEye * (eyeMask * uGlow * 0.7 + rimF * uMode * uUseEye * uGlow * 0.35);');
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);\ntotalEmissiveRadiance += uEye * (eyeMask * uGlow * 0.7 + rimF * uMode * uUseEye * uGlow * 0.35 + diffuseColor.rgb * uBodyGlow * (1.0 - eyeMask));');
     };
     m.customProgramCacheKey = () => 'bol-tint';
     return m;
@@ -101,7 +114,8 @@ function makeTint(shared) {
 }
 
 // ---------- the workshop ----------
-export async function createWorkshop(container, { onProgress, embed = false, interactive = true, stitchIntro = true } = {}) {
+export async function createWorkshop(container, { onProgress, embed = false, interactive = true, stitchIntro = true, look: look0 = null } = {}) {
+  let look = null; // null = the original material response; 'jelly' | 'vinyl' | 'glow' (see LOOKS)
   const kinds = await loadKinds(onProgress);
   const rmq = window.matchMedia('(prefers-reduced-motion: reduce)');
   const reduced = () => rmq.matches;
@@ -139,12 +153,20 @@ export async function createWorkshop(container, { onProgress, embed = false, int
   const lamp = new THREE.PointLight(0xffc890, 3, 7, 2);
   lamp.position.set(0, 2.3, 1.4);
   scene.add(key, rim, fill, hemi, lamp);
+  // jelly rig: pink and mint rim lights from low behind the bot. They stay at intensity 0 unless a look is set.
+  // Low and grazing, so the bench top (normal up) catches almost none of it.
+  const pink = new THREE.DirectionalLight(0xff7ac8, 0);
+  pink.position.set(-3.2, 1.1, -2.4);
+  const mint = new THREE.DirectionalLight(0x7affc8, 0);
+  mint.position.set(3.2, 1.3, -2.6);
+  scene.add(pink, mint);
   // lab level multipliers: the landing page switches the lights on one by one. 1 everywhere else.
   const L = { key: 1, rim: 1, hemi: 1, fill: 1, lamp: 1, env: 1, coil: 1, ring: 1 };
-  const raw = { key: key.intensity, rim: rim.intensity, hemi: hemi.intensity, fill: fill.intensity, lamp: lamp.intensity, env: scene.environmentIntensity };
+  const raw = { key: key.intensity, rim: rim.intensity, hemi: hemi.intensity, fill: fill.intensity, lamp: lamp.intensity, env: scene.environmentIntensity, pink: 0, mint: 0 };
   const base = {
     get key() { return raw.key * L.key; }, get rim() { return raw.rim * L.rim; }, get hemi() { return raw.hemi * L.hemi; },
     get fill() { return raw.fill * L.fill; }, get lamp() { return raw.lamp * L.lamp; }, get env() { return raw.env * L.env; },
+    get pink() { return raw.pink * L.rim; }, get mint() { return raw.mint * L.rim; },
   };
 
   // lab bench
@@ -236,7 +258,7 @@ export async function createWorkshop(container, { onProgress, embed = false, int
   // ---------- bot assembly ----------
   const bot = new THREE.Group();
   scene.add(bot);
-  const shared = { uMain: { value: new THREE.Color('#ffffff') }, uMix: { value: 0 }, uEye: { value: new THREE.Color('#8cff3a') }, uGlow: { value: 0.08 } };
+  const shared = { uMain: { value: new THREE.Color('#ffffff') }, uMix: { value: 0 }, uEye: { value: new THREE.Color('#8cff3a') }, uGlow: { value: 0.08 }, uBodyGlow: { value: 0 } };
   const tint = makeTint(shared);
   const makeSlot = () => {
     // outer = dissect offset, anim = stitch / head pose around the pivot, inner = the cloned part nodes
@@ -289,6 +311,24 @@ export async function createWorkshop(container, { onProgress, embed = false, int
     mk(8, 4, [0, 6, 4], '#ffd9a0', 6); mk(6, 6, [-6, 2, 2], '#ff9a3a', 3); mk(6, 6, [6, 2, -2], '#ffe9c0', 4); mk(10, 2, [0, 0.5, -7], '#ff7a1a', 2);
     return pmrem.fromScene(s, 0.03).texture;
   };
+  // ---------- finish looks ----------
+  function applyLook(m) {
+    const P = LOOKS[look];
+    if (!P || !m.isMeshPhysicalMaterial) return;
+    const had = m.clearcoat > 0;
+    m.clearcoat = P.cc; m.clearcoatRoughness = P.ccr;
+    if (!finish) m.roughness = P.rough; // gold keeps its own metal response
+    if (had !== P.cc > 0) m.needsUpdate = true;
+  }
+  function setLook(name) {
+    look = LOOKS[name] ? name : null;
+    const on = !!look;
+    raw.key = on ? 3.6 : 2.8; raw.pink = on ? 1.9 : 0; raw.mint = on ? 1.5 : 0;
+    shared.uBodyGlow.value = on ? LOOKS[look].glow : 0;
+    slotList.forEach((s) => s.mats.forEach(applyLook));
+    labDirty = true;
+  }
+
   const tweens = []; // part fly-in: { slot, t, dur }
   const seamRings = []; // seam rings live on their own wall-clock timer, so none can outlive its animation
   let cur = null;
@@ -337,7 +377,8 @@ export async function createWorkshop(container, { onProgress, embed = false, int
       o.castShadow = true; o.receiveShadow = true;
       o.geometry.boundingBox || o.geometry.computeBoundingBox();
       const make = (mat) => {
-        const m = tint(mat, { eyes, box: o.geometry.boundingBox, mode });
+        const m = tint(mat, { eyes, box: o.geometry.boundingBox, mode, phys: !!look });
+        applyLook(m);
         if (finish) { m.metalness = 1; m.roughness = 0.25; m.envMapIntensity = 1.6; }
         s.mats.push(m); xrayState(m);
         return m;
@@ -553,7 +594,7 @@ export async function createWorkshop(container, { onProgress, embed = false, int
   // ---------- input ----------
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
-  const look = { x: 0, y: 0, touch: false };
+  const gaze = { x: 0, y: 0, touch: false };
   let leverT = 0, leverGoal = 0, drag = null, awake = false, seq = null;
   const setNdc = (e) => { const r = renderer.domElement.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); };
   const overLever = () => { ray.setFromCamera(ndc, camera); return ray.intersectObjects([hit, knob], false).length > 0; };
@@ -561,8 +602,8 @@ export async function createWorkshop(container, { onProgress, embed = false, int
   const onDown = (e) => { if (embed || !interactive) return; setNdc(e); if (overLever() && !seq) { drag = { y0: e.clientY, moved: 0 }; cv.setPointerCapture(e.pointerId); } };
   const onMove = (e) => {
     setNdc(e);
-    look.touch = e.pointerType === 'touch';
-    if (!look.touch) { look.x = ndc.x; look.y = ndc.y; }
+    gaze.touch = e.pointerType === 'touch';
+    if (!gaze.touch) { gaze.x = ndc.x; gaze.y = ndc.y; }
     if (drag) { drag.moved = Math.max(drag.moved, Math.abs(e.clientY - drag.y0)); if (drag.moved > 6) leverT = clamp((e.clientY - drag.y0) / 110, 0, 1); }
     else if (!embed && interactive) cv.style.cursor = !seq && overLever() ? 'pointer' : '';
   };
@@ -576,7 +617,7 @@ export async function createWorkshop(container, { onProgress, embed = false, int
   cv.addEventListener('pointermove', onMove);
   cv.addEventListener('pointerup', onUp);
   cv.addEventListener('pointercancel', onUp);
-  const onWinMove = (e) => { if (e.target !== cv) { look.touch = e.pointerType === 'touch'; if (!look.touch) { const r = cv.getBoundingClientRect(); look.x = clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1.5, 1.5); look.y = clamp(-((e.clientY - r.top) / r.height) * 2 + 1, -1.5, 1.5); } } };
+  const onWinMove = (e) => { if (e.target !== cv) { gaze.touch = e.pointerType === 'touch'; if (!gaze.touch) { const r = cv.getBoundingClientRect(); gaze.x = clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1.5, 1.5); gaze.y = clamp(-((e.clientY - r.top) / r.height) * 2 + 1, -1.5, 1.5); } } };
   window.addEventListener('pointermove', onWinMove);
 
   // ---------- power on ----------
@@ -597,6 +638,7 @@ export async function createWorkshop(container, { onProgress, embed = false, int
   }
   function resetFx() {
     key.intensity = base.key; rim.intensity = base.rim; hemi.intensity = base.hemi; fill.intensity = base.fill; lamp.intensity = base.lamp; scene.environmentIntensity = base.env;
+    pink.intensity = base.pink; mint.intensity = base.mint;
     renderer.toneMappingExposure = 1; boltMat.opacity = 0; flashSprite.material.opacity = 0;
     bolts.forEach((b) => { b.visible = false; });
     coils.forEach((c) => { c.orbMat.emissiveIntensity = 0.2 * L.coil; });
@@ -605,6 +647,7 @@ export async function createWorkshop(container, { onProgress, embed = false, int
   function applyLab() {
     if (seq) return;
     key.intensity = base.key; rim.intensity = base.rim; hemi.intensity = base.hemi; fill.intensity = base.fill; lamp.intensity = base.lamp; scene.environmentIntensity = base.env;
+    pink.intensity = base.pink; mint.intensity = base.mint;
     ringMat.emissiveIntensity = 0.9 * L.ring;
     coils.forEach((c) => { c.orbMat.emissiveIntensity = 0.2 * L.coil; });
   }
@@ -645,6 +688,8 @@ export async function createWorkshop(container, { onProgress, embed = false, int
     }
     key.intensity = base.key * (dim + flash * 2.5);
     rim.intensity = base.rim * (dim + flash * 2);
+    pink.intensity = base.pink * (dim + flash * 2);
+    mint.intensity = base.mint * (dim + flash * 2);
     hemi.intensity = base.hemi * (dim + flash);
     fill.intensity = base.fill * dim;
     lamp.intensity = base.lamp * dim;
@@ -802,8 +847,8 @@ export async function createWorkshop(container, { onProgress, embed = false, int
     exCur.p = lerp(exCur.p, ex.p, f); exCur.r = lerp(exCur.r, ex.r, f); exCur.g = lerp(exCur.g, ex.g, f);
     let ty = 0, tp = 0;
     if (awake && !seq) {
-      if (look.touch || (look.x === 0 && look.y === 0)) { if (!rm) { ty = Math.sin(time * 0.5) * 0.35; tp = Math.sin(time * 0.37) * 0.06; } }
-      else if (!rm) { ty = clamp(look.x * 0.75, -0.61, 0.61); tp = clamp(-look.y * 0.3, -0.2, 0.2); }
+      if (gaze.touch || (gaze.x === 0 && gaze.y === 0)) { if (!rm) { ty = Math.sin(time * 0.5) * 0.35; tp = Math.sin(time * 0.37) * 0.06; } }
+      else if (!rm) { ty = clamp(gaze.x * 0.75, -0.61, 0.61); tp = clamp(-gaze.y * 0.3, -0.2, 0.2); }
       else ty = 0;
     } else if (!rm && !awake) ty = Math.sin(time * 0.8) * 0.04;
     yaw = lerp(yaw, ty, 1 - Math.exp(-dt * 5)); pitch = lerp(pitch, tp, 1 - Math.exp(-dt * 5));
@@ -828,6 +873,7 @@ export async function createWorkshop(container, { onProgress, embed = false, int
     if (W > 1 && H > 1) { renderer.render(scene, camera); updateLabels(); }
   }
   layout();
+  if (look0) setLook(look0);
   setRecipe(DEFAULT, { animate: stitchIntro });
   tick();
 
@@ -891,6 +937,8 @@ export async function createWorkshop(container, { onProgress, embed = false, int
     setXray(v) { xrGoal = clamp(v, 0, 1); },
     // landing page hooks
     setLab(o) { Object.assign(L, o); labDirty = true; },
+    // finish look: 'jelly' | 'vinyl' | 'glow' | null (original response). Brighter key and pink/mint rims come with any look.
+    setLook,
     setEyeGlow(v) { glowOv = v; },
     setStage(on) { stageOn = !!on; if (!embed) [bench, ring, lever, ...coils.map((c) => c.g)].forEach((o) => { o.visible = stageOn; }); },
     // scroll camera: az/el radians, zoom (1 = bot fills about 74% of the height), cx/cy = bot centre as screen fractions, dy = target shift in bot heights

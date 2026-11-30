@@ -78,3 +78,8 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 
 ## Cut order if late
 Stretch → glow shader → holo shader → bat kind → extra held items → legacy BT-4 link.
+
+## Phase 1d: landing refresh (2026-11-30)
+
+Done (untested, Claude Code to run): landing chapter 01 "Meet the specimens" (camera visits each whole character, specimen tag = name + trait line); chapter 02 "Make it yours" (wake early in the chapter, then 3 palettes x finishes: jelly / vinyl / glow, no part swapping); `workshop.js` `look` option and `setLook()` (MeshPhysicalMaterial, clearcoat 1, clearcoatRoughness 0.06, roughness 0.3 for jelly, key 3.6, pink and mint rim lights); "Build yours" white-to-lilac flash (600 ms, instant under reduced motion) before `build.html`; default language `en`. Versions bumped: i18n 9, workshop 5, landing.js/css 2, build.js 4, embed.js 3, verify.js 3.
+Next run: bright pastel build lab (build.html); decide whether build/embed/claim use `look: 'jelly'` (they currently keep the original material response). Build lab item picker still lists cross-kind items ("Pumpkin prop" etc.) and needs the no-mixing rework.

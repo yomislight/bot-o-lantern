@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css?v=36">
 <link rel="stylesheet" href="dissect.css?v=1">
-<link rel="stylesheet" href="landing.css?v=1">
+<link rel="stylesheet" href="landing.css?v=2">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -60,9 +60,9 @@
         <h2 class="ch-title" data-i18n-html="land.1.t"></h2>
         <p class="ch-body" data-i18n="land.1.b"></p>
         <ol class="rows" id="headRows">
-          <li><span class="r-no">01</span><span data-i18n="build.kind.pumpkin"></span></li>
-          <li><span class="r-no">02</span><span data-i18n="build.kind.ghost"></span></li>
-          <li><span class="r-no">03</span><span data-i18n="build.kind.bat"></span></li>
+          <li><span class="r-no">01</span><span><b class="sp-n" data-i18n="build.kind.pumpkin"></b><em class="sp-t" data-i18n="land.sp.pumpkin"></em></span></li>
+          <li><span class="r-no">02</span><span><b class="sp-n" data-i18n="build.kind.ghost"></b><em class="sp-t" data-i18n="land.sp.ghost"></em></span></li>
+          <li><span class="r-no">03</span><span><b class="sp-n" data-i18n="build.kind.bat"></b><em class="sp-t" data-i18n="land.sp.bat"></em></span></li>
         </ol>
       </div>
     </div>
@@ -76,6 +76,11 @@
         <h2 class="ch-title" data-i18n-html="land.2.t"></h2>
         <p class="ch-body" data-i18n="land.2.b"></p>
         <p class="state" id="s2" data-awake="0" aria-live="polite"><i></i><span id="s2t"></span></p>
+        <ol class="rows fins" id="finRows">
+          <li><span class="r-no">A</span><span data-i18n="land.fin.jelly"></span></li>
+          <li><span class="r-no">B</span><span data-i18n="land.fin.vinyl"></span></li>
+          <li><span class="r-no">C</span><span data-i18n="land.fin.glow"></span></li>
+        </ol>
       </div>
     </div>
   </section>
@@ -144,6 +149,6 @@
   </section>
 </main>
 
-<script type="module" src="landing.js?v=1"></script>
+<script type="module" src="landing.js?v=2"></script>
 </body>
 </html>

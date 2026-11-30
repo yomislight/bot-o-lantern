@@ -130,3 +130,15 @@ body[data-mode="landing"] #stage canvas{touch-action:pan-y;cursor:default}
   html{scroll-behavior:auto}
   .mock,.rows li,.rows li::after,.btn,.top-link{transition:none}
 }
+
+/* specimen tags (01) and finish rows (02) */
+.rows li .sp-n{font-weight:inherit}
+.rows li .sp-t{display:block;margin-top:5px;font-style:normal;font-family:var(--sans,inherit);font-stretch:100%;font-size:12px;letter-spacing:.02em;text-transform:none;color:var(--dim);opacity:0;max-height:0;overflow:hidden;transition:opacity .3s,max-height .3s}
+.rows li.on .sp-t{opacity:1;max-height:3em}
+.fins{margin-top:22px}
+
+/* "Build yours": the lights come on. White to lilac, ~600ms, then build.html loads. */
+.flash{position:fixed;inset:0;z-index:90;pointer-events:none;opacity:0;background-color:#fff}
+.flash.go{animation:flashOn .6s ease-in forwards}
+@keyframes flashOn{0%{opacity:0;background-color:#fff}35%{opacity:1;background-color:#fff}100%{opacity:1;background-color:#e6dcff}}
+@media (prefers-reduced-motion:reduce){.flash.go{animation:none;opacity:1;background-color:#e6dcff}}

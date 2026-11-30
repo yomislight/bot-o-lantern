@@ -1,7 +1,8 @@
 // Bot-o-Lantern showcase: scroll progress drives one pinned workshop.js scene (camera, lights, bot state).
-// Chapters: 0 hero (lights come on one by one), 1 assemble, 2 power on, 3 dissect, 4 take it home, 5 rarity, outro.
-import { t, applyLang } from './i18n.js?v=8';
-import { createWorkshop } from './workshop.js?v=4';
+// Chapters: 0 hero (lights come on one by one), 1 meet the specimens, 2 make it yours (wake + palettes and finishes),
+// 3 dissect, 4 take it home, 5 rarity, outro. Each character stays whole: no part swapping.
+import { t, applyLang } from './i18n.js?v=9';
+import { createWorkshop } from './workshop.js?v=6';
 import { DEFAULT } from './bots.js?v=2';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -17,11 +18,18 @@ const SIDE = [...chaps.map((c) => c.dataset.side), outro.dataset.side]; // copy 
 const ANCHOR = [0, 0.05, 0.6, 0.5, 0.2, 0.55]; // where a rail click lands inside each chapter
 const loader = $('#loader'), gv = $('#gv'), state = $('#s2'), stateText = $('#s2t');
 const rows = [...document.querySelectorAll('#headRows li')];
+const finRows = [...document.querySelectorAll('#finRows li')];
+// Curated palettes for chapter 02: indices into MAIN_COLORS / EYE_COLORS in bots.js, plus the finish look.
+const PALETTES = [
+  { color: 0, eye: 0, look: 'jelly' }, // original texture, toxic green eyes
+  { color: 6, eye: 5, look: 'vinyl' }, // berry, ice blue
+  { color: 4, eye: 7, look: 'glow' }, // toxic green, candle white
+];
 const mDesk = $('#mDesk'), mStream = $('#mStream');
 
 let ws = null, tops = [], ranges = [], outroTop = 0, maxScroll = 1;
 let xrayUser = null; // null = automatic, boolean = the visitor pressed the toggle
-let mock = 'desk', lastKey = '', q = 0;
+let mock = 'desk', lastKey = '', lastLook = '', q = 0;
 
 function measure() {
   const y = scrollY;
@@ -47,7 +55,11 @@ function viewGoal(act, P, narrow) {
   const p = act <= 5 ? P[act] : 0;
   switch (act) {
     case 0: return { az: 0.15 * (1 - p), el: 0.1, zoom: R(lerp(1.35, 1.1, p), lerp(1.25, 1.0, p)), cx, cy };
-    case 1: return { az: lerp(-0.55, 0.55, p), el: 0.12, zoom: R(1.15, 1.0), cx, cy };
+    case 1: { // the camera visits each specimen in turn, drifting a little around it
+      const s = p < 0.34 ? 0 : p < 0.67 ? 1 : 2;
+      const loc = clamp((p - [0, 0.34, 0.67][s]) / 0.33, 0, 1);
+      return { az: [-0.4, 0.15, -0.15][s] + lerp(-0.3, 0.3, loc), el: 0.12, zoom: R(1.15, 1.0) - 0.06 * Math.sin(loc * Math.PI), cx, cy };
+    }
     case 2: return { az: lerp(0.35, -0.1, p), el: 0.08, zoom: R(1.1, 1.0), cx, cy };
     case 3: return { az: lerp(0.5, -0.4, p), el: 0.14, zoom: R(1.5, 1.6), cx: narrow ? 0.5 : 0.66, cy };
     case 4: {
@@ -75,17 +87,23 @@ function sync() {
   document.body.style.setProperty('--lit', smooth(0.1, 1, h).toFixed(3));
   document.body.style.setProperty('--sp', clamp(y / maxScroll, 0, 1).toFixed(4));
 
-  // 01: the head cycles pumpkin, ghost, bat, and comes back to pumpkin. 05 and the closing: golden finish.
-  let head = 0;
-  if (act === 1) { const p = P[1]; head = p < 0.3 ? 0 : p < 0.6 ? 1 : p < 0.88 ? 2 : 0; }
-  const rec = act >= 5 ? { ...DEFAULT, finish: 1 } : { ...DEFAULT, head };
-  const key = rec.head + ':' + rec.finish;
+  // 01: each specimen is whole (head and body of the same kind): pumpkin, ghost, bat.
+  // 02: the current bot (pumpkin) cycles three curated palettes and finishes. 05 and the closing: golden finish.
+  let kind = 0, pal = 0;
+  if (act === 1) { const p = P[1]; kind = p < 0.34 ? 0 : p < 0.67 ? 1 : 2; }
+  if (act === 2) { const p = P[2]; pal = p < 0.38 ? 0 : p < 0.7 ? 1 : 2; }
+  const pl = PALETTES[pal];
+  const rec = act >= 5 ? { ...DEFAULT, finish: 1 } : { ...DEFAULT, head: kind, body: kind, color: pl.color, eye: pl.eye };
+  const look = act === 2 ? pl.look : 'jelly';
+  if (look !== lastLook) { lastLook = look; ws.setLook(look); }
+  const key = [rec.head, rec.body, rec.color, rec.eye, rec.finish].join(':');
   if (key !== lastKey) { lastKey = key; ws.setRecipe(rec, { animate: true }); }
-  rows.forEach((li, i) => li.classList.toggle('on', act === 1 && i === head));
+  rows.forEach((li, i) => li.classList.toggle('on', act === 1 && i === kind));
+  finRows.forEach((li, i) => li.classList.toggle('on', act === 2 && i === pal));
 
-  // 02: lightning at a scroll threshold; scrolling back above it puts the bot to sleep
-  const wantAwake = act >= 3 || (act === 2 && P[2] >= 0.4);
-  const wantSleep = act < 2 || (act === 2 && P[2] < 0.2);
+  // 02: lightning early in the chapter (eye colours only read when awake); scrolling back above it puts the bot to sleep
+  const wantAwake = act >= 3 || (act === 2 && P[2] >= 0.12);
+  const wantSleep = act < 2 || (act === 2 && P[2] < 0.04);
   if (wantAwake && !ws.isAwake() && !ws.isPowering()) ws.powerOn();
   else if (wantSleep && ws.isAwake() && !ws.isPowering()) ws.sleepNow();
   ws.setEyeGlow(wantAwake || ws.isAwake() ? null : lerp(1.5, 0.3, smooth(0.5, 1, h)));
@@ -142,7 +160,7 @@ async function boot() {
   measure();
   document.addEventListener('langchange', renderState);
   try {
-    ws = await createWorkshop($('#stage'), { onProgress: (p) => loader.style.setProperty('--p', p), interactive: false, stitchIntro: false });
+    ws = await createWorkshop($('#stage'), { onProgress: (p) => loader.style.setProperty('--p', p), interactive: false, stitchIntro: false, look: 'jelly' });
   } catch (err) {
     console.error(err);
     loader.querySelector('.label').textContent = t('lab.err');
@@ -161,4 +179,22 @@ async function boot() {
   sync();
   loader.classList.add('done');
 }
+// "Build yours": flash white to lilac (the lights come on), then go to the lab. Reduced motion: instant.
+const flash = document.createElement('div');
+flash.className = 'flash';
+flash.setAttribute('aria-hidden', 'true');
+document.body.append(flash);
+let leaving = false;
+document.querySelectorAll('a[href="build.html"]').forEach((a) => a.addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  if (leaving) return;
+  leaving = true;
+  const href = a.href;
+  ws?.setLab({ lamp: 1, key: 1, coil: 1, ring: 1, rim: 1, fill: 1, hemi: 1, env: 1 });
+  flash.classList.add('go');
+  setTimeout(() => { location.href = href; }, rmq.matches ? 0 : 600);
+}));
+addEventListener('pageshow', (e) => { if (e.persisted) { leaving = false; flash.classList.remove('go'); } });
+
 boot();

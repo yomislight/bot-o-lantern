@@ -1,6 +1,6 @@
 // Bot-o-Lantern lab UI: pickers, lever, status, claim screen, share view. Scene logic lives in workshop.js.
-import { t, applyLang, getLang } from './i18n.js?v=8';
-import { createWorkshop } from './workshop.js?v=4';
+import { t, applyLang, getLang } from './i18n.js?v=9';
+import { createWorkshop } from './workshop.js?v=6';
 import { KINDS, MAIN_COLORS, EYE_COLORS, sanitize, pad4, resolveBot, localName, tierOf } from './bots.js?v=2';
 import { savePng, copyText, drawCover, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=1';
 
