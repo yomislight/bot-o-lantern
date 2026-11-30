@@ -115,6 +115,51 @@ export const STR = {
   },
 };
 
+// Bot-o-Lantern lab copy. One table of [key, zh, en] so both languages always have the same keys.
+// Word lists (name.*) are '|'-separated and must keep equal lengths in zh and en.
+const BOL = [
+  ['doc.buildTitle', 'Bot-o-Lantern · 組裝台', 'Bot-o-Lantern · Assembly lab'],
+  ['build.back', '返回', 'Back'],
+  ['build.brand', '給你的 AI 機器人一個身體', 'Give your AI bot a body'],
+  ['build.stage', '組裝台上的 3D 機器人，可在下方選擇零件', '3D bot on the assembly table. Choose parts below.'],
+  ['build.tabs', '零件分類', 'Part categories'],
+  ['build.tab.head', '頭', 'Head'], ['build.tab.body', '身體', 'Body'], ['build.tab.item', '手持', 'Item'],
+  ['build.tab.color', '顏色', 'Colour'], ['build.tab.eye', '眼睛', 'Eyes'], ['build.tab.face', '表情', 'Face'],
+  ['build.kind.pumpkin', '南瓜', 'Pumpkin'], ['build.kind.ghost', '幽靈', 'Ghost'], ['build.kind.bat', '蝙蝠', 'Bat'],
+  ['build.item.0', '空手', 'Empty hand'], ['build.item.1', '南瓜的道具', 'Pumpkin prop'],
+  ['build.item.2', '幽靈的道具', 'Ghost prop'], ['build.item.3', '蝙蝠的道具', 'Bat prop'],
+  ['build.col.0', '原色', 'Original'], ['build.col.1', '南瓜橘', 'Pumpkin'], ['build.col.2', '女巫紫', 'Witch purple'],
+  ['build.col.3', '月光', 'Moon'], ['build.col.4', '毒綠', 'Toxic green'], ['build.col.5', '夜紫', 'Night'],
+  ['build.col.6', '莓紅', 'Berry'], ['build.col.7', '冷藍', 'Frost'],
+  ['build.eye.0', '毒綠', 'Toxic green'], ['build.eye.1', '南瓜橘', 'Pumpkin'], ['build.eye.2', '女巫紫', 'Witch purple'],
+  ['build.eye.3', '月光', 'Moon'], ['build.eye.4', '警示紅', 'Ember red'], ['build.eye.5', '冰藍', 'Ice blue'],
+  ['build.eye.6', '琥珀', 'Amber'], ['build.eye.7', '燭白', 'Candle white'],
+  ['build.face.0', '平靜', 'Calm'], ['build.face.1', '好奇', 'Curious'], ['build.face.2', '睏倦', 'Sleepy'], ['build.face.3', '自信', 'Bold'],
+  ['lab.lever', '通電', 'Power on'],
+  ['lab.leverHint', '拉下拉桿，讓它醒來', 'Pull the lever to wake it'],
+  ['lab.lever.aria', '拉桿：通電並喚醒機器人', 'Lever: power on and wake the bot'],
+  ['lab.mode.build', '組裝模式', 'Build mode'],
+  ['lab.loading', '正在搬運零件', 'Fetching parts'],
+  ['lab.err', '零件載入失敗，請重新整理頁面。', 'Parts failed to load. Please reload the page.'],
+  ['lab.powering', '通電中', 'Powering on'],
+  ['lab.awake', 'Bot-o-Lantern #{n} 醒了', 'Bot-o-Lantern #{n} is awake'],
+  ['lab.changed', '已更新：{what}', 'Updated: {what}'],
+  ['lab.serial', '序號', 'Serial'],
+  ['lab.asleep', '休眠中', 'Asleep'],
+  ['claim.title', '領養', 'Claim'], ['claim.serial', '序號', 'Serial'], ['claim.name', '名字', 'Name'],
+  ['claim.tagline', '一句話', 'Tagline'], ['claim.tier', '稀有度', 'Tier'], ['claim.traits', '特徵', 'Traits'],
+  ['claim.tier.common', '普通', 'Common'], ['claim.tier.rare', '稀有', 'Rare'], ['claim.tier.legendary', '傳說', 'Legendary'],
+  ['name.pre.pumpkin', '燈籠|小橘|圓圓|暖暖|胖胖|火光', 'Lantern|Tangerine|Roundy|Ember|Chubby|Glow'],
+  ['name.suf.pumpkin', '瓜瓜|南先生|籽籽|小燈|橘寶|果果', 'Gourd|Pip|Seed|Wick|Patch|Squash'],
+  ['name.pre.ghost', '霧霧|輕輕|月夜|飄飄|靜靜|白白', 'Misty|Drift|Moonlit|Hush|Wisp|Pale'],
+  ['name.suf.ghost', '幽幽|小影|布布|飄飄|影影|雲雲', 'Boo|Shade|Sheet|Whisper|Hover|Puff'],
+  ['name.pre.bat', '夜夜|小翼|暗暗|星星|黑黑|軟軟', 'Midnight|Flap|Dusk|Starry|Inky|Fuzzy'],
+  ['name.suf.bat', '蝠蝠|小爪|翼翼|耳耳|夜貓|絨絨', 'Wing|Claw|Squeak|Ears|Moth|Velvet'],
+  ['name.tag', '今晚準備好上工|安靜地把事情做完|在黑暗裡也找得到答案|隨時待命的小幫手|膽子不大，但很可靠|陪你熬過每個夜晚',
+    'Ready for tonight\u2019s shift|Quietly gets things done|Finds answers even in the dark|A helper always on call|Small nerve, big reliability|Keeps you company all night'],
+];
+for (const [k, zh, en] of BOL) { STR.zh[k] = zh; STR.en[k] = en; }
+
 const KEY = 'bt4-lang';
 const q = new URLSearchParams(location.search).get('lang');
 let lang = q === 'en' || q === 'zh' ? q : (() => { try { return localStorage.getItem(KEY); } catch { return null; } })() || 'zh';
@@ -128,7 +173,7 @@ export function applyLang() {
   const root = document.documentElement;
   root.lang = lang === 'zh' ? 'zh-Hant' : 'en';
   root.dataset.lang = lang;
-  document.title = t(document.body.dataset.mode === 'play' ? 'doc.playTitle' : 'doc.title');
+  document.title = t({ play: 'doc.playTitle', build: 'doc.buildTitle' }[document.body.dataset.mode] || 'doc.title');
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
   document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
