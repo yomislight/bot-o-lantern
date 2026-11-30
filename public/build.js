@@ -1,7 +1,9 @@
 // Bot-o-Lantern lab UI. Step 1: pick a character. Step 2: DIY inside it. Step 3: lever, wake, claim.
 // Scene logic lives in workshop.js. Option changes here only write uniforms and swap material references there.
-import { t, applyLang, getLang } from './i18n.js?v=11';
-import { createWorkshop } from './workshop.js?v=9';
+import { t, applyLang, getLang } from './i18n.js?v=12';
+import { createWorkshop } from './workshop.js?v=10';
+import { MOOD_EMOTION } from './emotion.js?v=1';
+import { contextFor, pickIndex, speechKey } from './speech.js?v=1';
 import { KINDS, STAGE, ACCESSORIES, PALETTES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye } from './bots.js?v=4';
 import { savePng, copyText, drawCover, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=2';
 
@@ -69,6 +71,7 @@ function setBackdrop(k) {
 }
 function go(n) {
   step = n;
+  if (n === 1) hideBubble();
   document.body.dataset.step = String(n);
   ws?.setPaused(n === 1);
   syncUI();
@@ -90,7 +93,9 @@ function syncUI() {
 // ---------- the DIY dock ----------
 function chip(o) {
   const b = document.createElement('button');
-  b.type = 'button'; b.className = 'chip'; b.dataset.field = o.field; b.dataset.v = String(o.v);
+  b.type = 'button'; b.className = 'chip';
+  if (o.field !== undefined) { b.dataset.field = o.field; b.dataset.v = String(o.v); }
+  if (o.emo) b.dataset.emo = o.emo; // reaction preview: plays an emotion, never changes the recipe
   if (o.sw) { const d = document.createElement('i'); d.className = 'sw' + (o.orig ? ' orig' : ''); d.style.setProperty('--sw', o.sw); d.setAttribute('aria-hidden', 'true'); b.append(d); }
   const s = document.createElement('span'); s.textContent = t(o.label); b.append(s);
   if (o.locked) { b.disabled = true; const n = document.createElement('small'); n.textContent = t('fin.locked'); b.append(n); }
@@ -117,6 +122,7 @@ function fillPanel(cat, panel) {
     panel.append(group(null, ACCESSORIES[kind].map((a, i) => (accOk(recipe.kind, i) ? chip({ field: 'accessory', v: i, label: i ? `acc.${kind}.${i}` : 'acc.none' }) : null)).filter(Boolean)));
   } else if (cat === 'mood') {
     panel.append(group(null, [0, 1, 2, 3, 4].map((i) => chip({ field: 'mood', v: i, label: 'mood.' + i }))));
+    panel.append(group('emo.try', ['sad', 'celebrate'].map((n) => chip({ emo: n, label: 'emo.' + n }))));
   } else {
     const ray = document.createElement('button'); ray.type = 'button'; ray.className = 'chip'; ray.id = 'dxRay'; ray.setAttribute('aria-pressed', String(ghost));
     const rs = document.createElement('span'); rs.textContent = t('dx.xray'); ray.append(rs);
@@ -197,6 +203,7 @@ function arrow(dir) {
   const field = { palette: 'palette', eyes: 'eye', finish: 'finish', acc: 'accessory', mood: 'mood' }[activeCat];
   sfx.click();
   commit(cycleField(recipe, field, dir, accOk));
+  if (field === 'mood') ws?.emote(MOOD_EMOTION[recipe.mood]);
 }
 
 // ---------- status ----------
@@ -290,7 +297,7 @@ function botInfo(rec) {
     [t('cat.palette'), t(`pal.${kind}.${r.palette}`)],
     [t('cat.eyes'), t('eye.c.' + eyeColorOf(r.eye)) + ', ' + t('eye.l.' + eyeLevelOf(r.eye))],
     [t('cat.finish'), t('fin.' + r.finish)],
-    [t('cat.acc'), r.accessory ? t(`acc.${kind}.${r.accessory}`) : t('acc.none')],
+    [t('cat.acc'), r.accessory && accOk(r.kind, r.accessory) ? t(`acc.${kind}.${r.accessory}`) : t('acc.none')], // a removed model (lantern) reads as none
     [t('cat.mood'), t('mood.' + r.mood)],
   ];
   return { name, tagline, tier, tierLabel: t('claim.tier.' + tier), traits: traitsList };
@@ -357,7 +364,7 @@ function enterClaim(n, rec) {
   const name = $('#claimName');
   name.tabIndex = -1; name.focus({ preventScroll: true });
   const info = botInfo(c.recipe);
-  if (info.tier === 'legendary') ws.pulse();
+  if (info.tier === 'legendary') { ws.pulse(); ws.emote('celebrate'); }
   announce(t('claim.ready').replace('{name}', info.name));
 }
 
@@ -396,6 +403,41 @@ async function act(a) {
 }
 function report(res, what) {
   say(res === 'saved' ? t('claim.saved').replace('{what}', what) : res === 'tab' ? t('claim.tab') : t('claim.failed'));
+}
+
+// ---------- speech bubble: click the bot. One line per click, picked by context (speech.js), set with textContent ----------
+const bubbleEl = $('#bubble'), bubbleTxt = $('#bubbleText');
+const bubbleAt = { x: 0, y: 0 };
+const lastLine = {};
+let bubble = null, bubbleTimer = 0, botClicks = 0;
+const rmNow = () => rmq.matches;
+function placeBubble() {
+  ws.headScreen(bubbleAt);
+  const w = bubbleEl.offsetWidth, h = bubbleEl.offsetHeight;
+  const x = Math.min(innerWidth - w / 2 - 12, Math.max(w / 2 + 12, bubbleAt.x));
+  const y = Math.max(h + 76, Math.min(innerHeight - 12, bubbleAt.y - 10));
+  bubbleEl.style.left = x.toFixed(0) + 'px';
+  bubbleEl.style.top = y.toFixed(0) + 'px';
+}
+function hideBubble() {
+  clearTimeout(bubbleTimer);
+  bubbleEl.classList.remove('on');
+}
+function showBubble(cat) {
+  const idx = pickIndex(Math.random, lastLine[cat] || 0);
+  lastLine[cat] = idx;
+  bubble = { cat, idx };
+  bubbleTxt.textContent = t(speechKey(cat, idx)); // live region: announced politely
+  placeBubble();
+  bubbleEl.classList.add('on');
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(hideBubble, rmNow() ? 8000 : 6000);
+}
+function onBotClick(e) {
+  if (step === 1) return;
+  botClicks += 1;
+  const { double, prev } = e.detail;
+  showBubble(double ? 'joke' : contextFor({ emotion: prev, awake: ws.isAwake(), clicks: botClicks }));
 }
 
 // ---------- keyboard: 1-6 categories, arrows cycle options, Space = lever, R = surprise, Z = undo ----------
@@ -439,7 +481,8 @@ async function boot() {
     announce(t('lab.err'));
     return;
   }
-  document.addEventListener('langchange', () => { renderDock(); updateSpec(); renderClaim(); updateMeta(); syncUI(); });
+  document.addEventListener('langchange', () => { renderDock(); updateSpec(); renderClaim(); updateMeta(); syncUI(); if (bubble) bubbleTxt.textContent = t(speechKey(bubble.cat, bubble.idx)); });
+  ws.events.addEventListener('botclick', onBotClick);
   ws.events.addEventListener('phase', () => {
     powering = true; leverBtn.disabled = true; updateSpec();
     setDissect(false, true);
@@ -468,9 +511,11 @@ async function boot() {
     if (!b || b.disabled) return;
     if (b.id === 'dxRay') { sfx.click(); setGhost(!ghost); return; }
     if (b.id === 'dxBack') { sfx.click(); showTab('palette', false); return; }
+    if (b.dataset.emo) { sfx.click(); ws.emote(b.dataset.emo); if (e.detail > 0) b.blur(); return; }
     if (!b.dataset.field) return;
     sfx.click();
     if (applyChange(b.dataset.field, Number(b.dataset.v))) announce(t('lab.changed').replace('{what}', b.querySelector('span').textContent));
+    if (b.dataset.field === 'mood') ws.emote(MOOD_EMOTION[Number(b.dataset.v)]); // preview, even when the mood did not change
     if (e.detail > 0) b.blur(); // a mouse click hands Space back to the lever
   });
   $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-cat]'); if (b) { sfx.click(); showTab(b.dataset.cat, false); if (e.detail > 0) b.blur(); } });

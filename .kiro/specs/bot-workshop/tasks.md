@@ -23,10 +23,10 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 - [x] 15. Property tests `tests/props.test.mjs` (build-code round-trip, serial→traits determinism, i18n parity), `node --test` passes. `sonnet` (R12.2) — written; run `cd tests && npm i && npm test` (not yet executed, no shell in the authoring session)
 
 ## Phase 1a: emotion and speech (Dec 1–2, after the vertical slice, before companion and overlay)
-- [ ] E1. `emotion.js` pure state machine: 7 states, `setEmotion`, `tick(dt)` returning a reused pose object, transitions, 12 s return-to-idle. `sonnet` (R17.1, R17.4, R17.5)
-- [ ] E2. Procedural poses on `head`, `body`, `arm_L/R` nodes in `workshop.js`; eye-glow overlay on `tint_eye`; sprite pool of 12 with canvas icons (heart, candy, rain cloud, Zzz, smoke, bolt, `...`, `?`). `sonnet` (R17.2)
-- [ ] E3. Triggers: idle timer (25 s, then sleepy), night check per minute, click (happy, double click startled), legendary summon (celebrate). Reduced motion swaps poses for glow and icon only. `sonnet` (R17.3, R17.6)
-- [ ] E4. `speech.js` plus `i18n.js` keys `speech.encourage|comfort|remind|joke.1..12` in zh and en (original lines, no exclamation marks). Click shows a bubble with context pick, `esc()`, live region, `langchange` re-render. `sonnet` (R18.1, R18.2, R18.4)
+- [~] E1. `emotion.js` pure state machine: 7 states, `setEmotion`, `tick(dt)` returning a reused pose object, transitions, 12 s return-to-idle. `sonnet` (R17.1, R17.4, R17.5) — written 2026-11-30; tests in `tests/props.test.mjs` not yet run
+- [~] E2. Procedural poses on `head`, `body`, `arm_L/R` nodes in `workshop.js`; eye-glow overlay (eye colour and glow uniforms, no new node); sprite pool of 12 with canvas icons (heart, candy, rain cloud, Zzz, smoke, bolt, `...`, `?`). `sonnet` (R17.2) — written, not yet checked in a browser
+- [~] E3. Triggers: idle timer (25 s, then sleepy), click (happy, double click startled), lever wake and legendary claim (celebrate), Mood tab previews. Night check per minute NOT done (not in the 2026-11-30 brief). Reduced motion swaps poses for glow and icon only. `sonnet` (R17.3, R17.6) — written, not yet checked in a browser
+- [~] E4. `speech.js` plus `i18n.js` keys `speech.encourage|comfort|remind|joke.1..12` in zh and en (original lines, no exclamation marks). Click shows a bubble with context pick, `textContent`, live region, `langchange` re-render. `sonnet` (R18.1, R18.2, R18.4) — written, tests not yet run
 - [ ] E5. Optional `/api/persona` line set with 4 s timeout and local fallback. Stretch S1 covers the server side, so do this only after S1 starts. `sonnet` (R18.3)
 - [ ] E6. Property tests in `tests/props.test.mjs`: speech key parity and line counts (design 12b.7), emotion state machine returns to idle within 12 s from every state (design 12b.8, R17.7). `node --test` passes. `sonnet` (R12.4)
 - [ ] E7. Review the speech lines with the `dbs-ai-check` skill before commit. `haiku` (R18.2)

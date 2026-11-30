@@ -36,6 +36,12 @@ body.lab .loader.done{animation:lightsOn .45s linear forwards}
 .zap.on{animation:zap .22s ease-out}
 @keyframes zap{0%{opacity:.85}100%{opacity:0}}
 
+/* speech bubble (click the bot). opacity only, so the live region stays in the accessibility tree; no motion under reduced motion */
+.bubble{position:fixed;left:0;top:0;z-index:20;max-width:min(280px,72vw);padding:10px 14px;background:#fff;color:#1E1630;border:1px solid rgba(30,22,48,.14);border-radius:14px;box-shadow:0 8px 24px rgba(30,22,48,.14);font-size:14px;line-height:1.45;transform:translate(-50%,-100%) translateY(6px);opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease}
+.bubble.on{opacity:1;transform:translate(-50%,-100%)}
+.bubble::after{content:"";position:absolute;left:50%;bottom:-6px;width:10px;height:10px;background:#fff;border:solid rgba(30,22,48,.14);border-width:0 1px 1px 0;transform:translateX(-50%) rotate(45deg)}
+@media (prefers-reduced-motion:reduce){.bubble,.bubble.on{transition:none;transform:translate(-50%,-100%)}}
+
 /* header */
 body.lab .top{color:var(--ink);padding:16px 32px;gap:20px}
 .top-left{display:flex;align-items:center;gap:22px}

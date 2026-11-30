@@ -14,6 +14,8 @@ globalThis.location = { search: '' };
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.document = { addEventListener() {}, querySelectorAll: () => [], documentElement: {}, body: { dataset: {} }, dispatchEvent() {} };
 const { STR } = await load('../public/i18n.js');
+const emotion = await load('../public/emotion.js');
+const speech = await load('../public/speech.js');
 
 const { FIELDS, KINDS, SERIAL_MAX, DEFAULT, PALETTES, ACCESSORIES, EYE_COLORS, EYE_LEVELS, MOODS, FINISHES, STAGE, FIRST_LEGENDARY, PICKABLE_FINISHES,
   encode, decode, sanitize, isValidRecipe, traits, localName, tierOf, isLegendary, cycleField, surprise, mulberry32, makeEye, eyeColorOf, eyeLevelOf,
@@ -266,4 +268,177 @@ test('i18n: every lab option, finish, mood, category and dissect line has copy i
 test('i18n: no cross-kind copy is left in the lab (items, hats, head/body pickers)', () => {
   const dead = Object.keys(STR.en).filter((k) => /^(build\.(tab|item|col|eye|face)\.|claim\.hat|dx\.spec\.held|dx\.part\.held)/.test(k));
   assert.deepEqual(dead, []);
+});
+
+
+// ---------- speech (R18) ----------
+test('speech: every category has 12 lines in en and zh, with identical keys, no exclamation marks and no repeats', () => {
+  const { CATS, LINES, speechKey } = speech;
+  assert.deepEqual(CATS, ['encourage', 'comfort', 'remind', 'joke']);
+  assert.equal(LINES, 12);
+  for (const lang of ['en', 'zh']) {
+    for (const cat of CATS) {
+      const seen = new Set();
+      for (let i = 1; i <= LINES; i++) {
+        const s = STR[lang][speechKey(cat, i)];
+        assert.ok(typeof s === 'string' && s.trim().length > 0, `${lang} ${cat}.${i} missing`);
+        assert.ok(!/[!\uFF01]/.test(s), `${lang} ${cat}.${i} has an exclamation mark`);
+        assert.ok(s.length <= 120, `${lang} ${cat}.${i} is too long`);
+        assert.ok(!seen.has(s), `${lang} ${cat}.${i} repeats a line`);
+        seen.add(s);
+      }
+    }
+  }
+  const keys = (lang) => Object.keys(STR[lang]).filter((k) => k.startsWith('speech.')).sort();
+  assert.deepEqual(keys('en'), keys('zh'), 'speech key parity');
+  assert.equal(keys('en').length, CATS.length * LINES, 'no stray speech keys');
+});
+
+test('speech: contextFor always names a known category, and pickIndex stays in range and never repeats the last line', () => {
+  const { CATS, LINES, contextFor, pickIndex } = speech;
+  fc.assert(fc.property(fc.anything(), fc.boolean(), fc.anything(), (emotionName, awake, clicks) => {
+    assert.ok(CATS.includes(contextFor({ emotion: emotionName, awake, clicks })));
+  }));
+  assert.ok(CATS.includes(contextFor()));
+  assert.equal(contextFor({ emotion: 'sad', awake: true, clicks: 0 }), 'comfort');
+  assert.equal(contextFor({ emotion: 'sleepy', awake: true }), 'remind');
+  assert.equal(contextFor({ emotion: 'startled', awake: true }), 'joke');
+  assert.equal(contextFor({ emotion: 'idle', awake: false }), 'remind');
+  const seen = new Set();
+  for (let n = 0; n < 60; n++) seen.add(contextFor({ emotion: 'idle', awake: true, clicks: n }));
+  assert.deepEqual([...seen].sort(), [...CATS].sort(), 'a chatty session reaches every category');
+  fc.assert(fc.property(fc.double({ min: 0, max: 0.9999999, noNaN: true }), fc.integer({ min: 0, max: LINES }), (r, last) => {
+    const i = pickIndex(() => r, last);
+    assert.ok(Number.isInteger(i) && i >= 1 && i <= LINES);
+    assert.notEqual(i, last);
+  }));
+  assert.ok(pickIndex(() => NaN) >= 1);
+});
+
+// ---------- emotion (R17) ----------
+const dtsArb = fc.array(fc.double({ min: 0.004, max: 0.25, noNaN: true }), { minLength: 1, maxLength: 40 });
+const runFor = (emo, seconds, dts, reduced = false, check) => {
+  let t = 0, i = 0;
+  while (t < seconds) {
+    const dt = dts[i++ % dts.length];
+    emo.tick(dt, undefined, reduced);
+    t += dt;
+    check?.(emo);
+  }
+  return t;
+};
+const sane = (emo) => {
+  for (const [k, v] of Object.entries(emo.pose)) assert.ok(Number.isFinite(v), `pose.${k} is ${v}`);
+  for (let i = 0; i < emotion.POOL; i++) {
+    const k = emo.fx.kind[i];
+    assert.ok(k >= -1 && k < emotion.ICONS.length, `particle kind ${k}`);
+    assert.ok(emo.fx.a[i] >= 0 && emo.fx.a[i] <= 1, `particle alpha ${emo.fx.a[i]}`);
+  }
+};
+
+test('emotion: seven states, and every hold time is under 12 s', () => {
+  assert.deepEqual(emotion.STATES, ['idle', 'happy', 'thinking', 'sad', 'sleepy', 'startled', 'celebrate']);
+  for (const s of emotion.STATES) assert.ok(emotion.HOLD[s] >= 0 && emotion.HOLD[s] < emotion.MAX_HOLD, s);
+  assert.equal(emotion.MAX_HOLD, 12);
+  assert.equal(emotion.IDLE_SLEEP, 25);
+  assert.equal(emotion.ICONS.length, 8);
+  assert.equal(emotion.POOL, 12);
+  assert.equal(emotion.MOOD_EMOTION.length, MOODS.length);
+  assert.ok(emotion.MOOD_EMOTION.every((e) => emotion.STATES.includes(e)));
+});
+
+test('emotion: from every state, with no input, the machine is idle within 12 s and has settled (any frame rate, any motion setting)', () => {
+  fc.assert(fc.property(fc.constantFrom(...emotion.STATES), dtsArb, fc.boolean(), (state, dts, reduced) => {
+    const emo = emotion.createEmotion();
+    assert.equal(emo.setEmotion(state, 0), true);
+    const t = runFor(emo, 12, dts, reduced, sane);
+    assert.ok(t >= 12);
+    assert.equal(emo.state, 'idle', `${state} still running after ${t.toFixed(2)} s`);
+    for (const k of ['pitch', 'yaw', 'roll', 'lift', 'squash', 'sway', 'armL', 'armR', 'tint', 'spin']) assert.ok(Math.abs(emo.pose[k]) < 0.01, `${state}: ${k} = ${emo.pose[k]}`);
+    assert.ok(Math.abs(emo.pose.glow - 1) < 0.01, `${state}: glow = ${emo.pose.glow}`);
+    for (let i = 0; i < emotion.POOL; i++) assert.equal(emo.fx.kind[i], -1, `${state}: particle ${i} still alive`);
+    assert.equal(emo.busy, false);
+  }), { numRuns: 200 });
+});
+
+test('emotion: re-triggering restarts the clock but never extends one state past its hold time', () => {
+  fc.assert(fc.property(fc.constantFrom(...emotion.STATES), fc.constantFrom(...emotion.STATES), fc.double({ min: 0, max: 5, noNaN: true }), (a, b, gap) => {
+    const emo = emotion.createEmotion();
+    emo.setEmotion(a, 0);
+    runFor(emo, gap, [0.05]);
+    emo.setEmotion(b, undefined);
+    runFor(emo, 12, [0.05]);
+    assert.equal(emo.state, 'idle');
+  }), { numRuns: 100 });
+  const emo = emotion.createEmotion();
+  assert.equal(emo.setEmotion('nope'), false);
+  assert.equal(emo.setEmotion(undefined), false);
+  assert.equal(emo.state, 'idle');
+});
+
+test('emotion: 25 s without input turns idle into sleepy, which ends by itself; input postpones it', () => {
+  const emo = emotion.createEmotion();
+  let now = 0;
+  const step = (n) => { for (let i = 0; i < n; i++) { now += 0.05; emo.tick(0.05, now); } };
+  step(480); // 24 s
+  assert.equal(emo.state, 'idle');
+  assert.equal(emo.idleDue(now), false);
+  emo.touch(now);
+  step(480); // 24 s after the touch
+  assert.equal(emo.state, 'idle');
+  step(40); // past 25 s
+  assert.equal(emo.state, 'sleepy');
+  step(Math.ceil((emotion.HOLD.sleepy + 0.2) / 0.05));
+  assert.equal(emo.state, 'idle');
+  assert.ok(emo.msToSleep(now) > 20000, 'the idle timer restarts after sleepy ends');
+});
+
+test('emotion: tick never replaces pose or fx (no allocation), and keeps at most 12 particles', () => {
+  const emo = emotion.createEmotion();
+  const pose = emo.pose, fx = emo.fx, kind = fx.kind, x = fx.x;
+  fc.assert(fc.property(fc.array(fc.constantFrom(...emotion.STATES), { minLength: 1, maxLength: 12 }), dtsArb, (seq, dts) => {
+    for (const s of seq) { emo.setEmotion(s, undefined); runFor(emo, 0.7, dts, false, sane); }
+    assert.equal(emo.pose, pose);
+    assert.equal(emo.fx, fx);
+    assert.equal(fx.kind, kind);
+    assert.equal(fx.x, x);
+    assert.equal(fx.n, emotion.POOL);
+    assert.equal(fx.kind.length, emotion.POOL);
+  }), { numRuns: 100 });
+});
+
+test('emotion: reduced motion zeroes body motion and particle travel, and keeps glow, colour and one icon', () => {
+  const MOTION = ['pitch', 'yaw', 'roll', 'lift', 'squash', 'sway', 'armL', 'armR', 'spin'];
+  for (const s of emotion.STATES.slice(1)) {
+    const emo = emotion.createEmotion();
+    emo.setEmotion(s, 0);
+    let alive = 0, y1 = null, y2 = null, glowMoved = false;
+    for (let i = 0; i < 40; i++) {
+      emo.tick(0.05, undefined, true);
+      for (const k of MOTION) assert.equal(emo.pose[k], 0, `${s}: ${k}`);
+      if (Math.abs(emo.pose.glow - 1) > 0.05) glowMoved = true;
+      const live = [...emo.fx.kind].filter((k) => k >= 0).length;
+      alive = Math.max(alive, live);
+      const j = [...emo.fx.kind].findIndex((k) => k >= 0);
+      if (i === 8 && j >= 0) y1 = emo.fx.y[j];
+      if (i === 16 && j >= 0) y2 = emo.fx.y[j];
+    }
+    assert.equal(alive, 1, `${s}: exactly one static icon`);
+    assert.equal(y1, y2, `${s}: the icon does not travel`);
+    assert.ok(glowMoved, `${s}: the eyes still change`);
+  }
+});
+
+test('emotion: the happy state moves the body, and celebrate spins once and ends facing front', () => {
+  const emo = emotion.createEmotion();
+  emo.setEmotion('happy', 0);
+  let peak = 0;
+  for (let i = 0; i < 60; i++) { emo.tick(0.05); peak = Math.max(peak, Math.abs(emo.pose.roll), Math.abs(emo.pose.armL), emo.pose.lift); }
+  assert.ok(peak > 0.05);
+  emo.setEmotion('celebrate', undefined);
+  let spun = 0;
+  for (let i = 0; i < 40; i++) { emo.tick(0.05); spun = Math.max(spun, emo.pose.spin); }
+  assert.ok(spun > 6, 'a full turn');
+  for (let i = 0; i < 120; i++) emo.tick(0.05);
+  assert.equal(emo.pose.spin, 0);
 });

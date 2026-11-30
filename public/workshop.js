@@ -18,12 +18,15 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { KINDS, PALETTES, ACCESSORIES, PROCEDURAL, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf } from './bots.js?v=4';
-import { t } from './i18n.js?v=11';
+import { t } from './i18n.js?v=12';
+import { createEmotion, POOL, ICONS } from './emotion.js?v=1';
 
 const PART_URL = (k) => `models/parts/${k}.glb?v=1`;
 const ACC_URL = (id) => `models/acc/${id}.glb?v=2`;
+// Accessory models that were removed (broken conversion). They are never requested and their option stays hidden.
+const UNAVAILABLE = new Set(['lantern']);
 // GLB accessory ids (everything in the catalogue that is not procedural)
-const ACC_IDS = [...new Set(Object.values(ACCESSORIES).flat().filter((id) => id !== 'none' && !PROCEDURAL.has(id)))];
+const ACC_IDS = [...new Set(Object.values(ACCESSORIES).flat().filter((id) => id !== 'none' && !PROCEDURAL.has(id) && !UNAVAILABLE.has(id)))];
 const ACC_SLOT = { wings_bat: 'back', hat_witch: 'head_top', lantern: 'hand', bucket: 'hand' }; // used when the GLB has no extras
 const SLOT_FRAC = { back: 0.55, head_top: 0.42, hand: 0.3 }; // accessory size as a fraction of the bot height, times extras.scale
 const HAT_SINK = { pumpkin: 0.14, ghost: 0.04, bat: 0.04 }; // how far a hat sits into the head bbox top (fraction of head height)
@@ -102,6 +105,34 @@ function analyse(kind, gltf) {
   const c = b.getCenter(new THREE.Vector3());
   const sock = { head: pos('socket_head') || new THREE.Vector3(c.x, b.max.y, c.z), handR: pos('socket_hand_R') || new THREE.Vector3(b.max.x, c.y, c.z), back: pos('socket_back'), hat: pos('socket_hat') };
   return { kind, root, p, box, sock };
+}
+
+// Top surface of the head mesh itself (not its bounding box), found once at load with downward rays in the GLB frame.
+// Rays start above the head on a small ring around the crown plus the centre. A centre hit far above the ring is a stem or a
+// spike, not the dome, so it is ignored. Returns the highest dome hit, or null when nothing was hit.
+function headSurfaceY(kd) {
+  const head = kd.p.head;
+  if (!head) return null;
+  head.updateWorldMatrix(true, true);
+  const hb = kd.box.head, hs = hb.getSize(new THREE.Vector3()), hc = hb.getCenter(new THREE.Vector3());
+  const ray = new THREE.Raycaster();
+  ray.far = hs.y * 1.6;
+  const o = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0);
+  const hit = (x, z) => {
+    o.set(x, hb.max.y + hs.y * 0.3, z);
+    ray.set(o, down);
+    const h = ray.intersectObject(head, true)[0];
+    return h ? h.point.y : null;
+  };
+  let ring = null;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const y = hit(hc.x + Math.cos(a) * hs.x * 0.22, hc.z + Math.sin(a) * hs.z * 0.22);
+    if (y !== null && (ring === null || y > ring)) ring = y;
+  }
+  const mid = hit(hc.x, hc.z);
+  if (ring === null) return mid;
+  return mid !== null && mid - ring < hs.y * 0.06 ? Math.max(ring, mid) : ring;
 }
 
 async function loadKinds(onProgress) {
@@ -353,6 +384,47 @@ export async function createWorkshop(container, opts = {}) {
     c.beginPath(); c.moveTo(32, 2); c.lineTo(36, 28); c.lineTo(62, 32); c.lineTo(36, 36); c.lineTo(32, 62); c.lineTo(28, 36); c.lineTo(2, 32); c.lineTo(28, 28); c.closePath(); c.fill();
   });
 
+  // ---------- emotion: pure state machine (emotion.js) + a pool of sprites that show its icons ----------
+  // Icons are 128 px canvas textures, one per ICONS entry. The 12 pool sprites only swap `map` and write position, scale and
+  // opacity, so they share the program of iconSprite (no new shader, programs +0). Nothing is created after load.
+  const drawIcon = [
+    (c) => { c.fillStyle = '#FF7EB6'; c.beginPath(); c.moveTo(0, 24); c.bezierCurveTo(-42, -6, -24, -36, 0, -14); c.bezierCurveTo(24, -36, 42, -6, 0, 24); c.fill(); }, // heart
+    (c) => { // wrapped candy
+      c.fillStyle = '#7B4FE0'; c.beginPath(); c.moveTo(-14, 0); c.lineTo(-38, -16); c.lineTo(-38, 16); c.closePath(); c.moveTo(14, 0); c.lineTo(38, -16); c.lineTo(38, 16); c.closePath(); c.fill();
+      c.fillStyle = '#FF7A1A'; c.beginPath(); c.ellipse(0, 0, 22, 16, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#fff'; c.lineWidth = 4; c.beginPath(); c.moveTo(-8, -14); c.lineTo(-2, 14); c.moveTo(6, -15); c.lineTo(12, 12); c.stroke();
+    },
+    (c) => { c.fillStyle = '#1E1630'; [-24, 0, 24].forEach((x) => { c.beginPath(); c.arc(x, 4, 7, 0, Math.PI * 2); c.fill(); }); }, // ...
+    (c) => { c.fillStyle = '#7B4FE0'; c.font = '800 70px Archivo, system-ui, sans-serif'; c.fillText('?', 0, 4); }, // ?
+    (c) => { // rain cloud
+      c.fillStyle = '#8A93B8'; c.beginPath(); c.arc(-16, -4, 15, 0, Math.PI * 2); c.arc(4, -14, 19, 0, Math.PI * 2); c.arc(22, -2, 14, 0, Math.PI * 2); c.rect(-16, -4, 38, 14); c.fill();
+      c.strokeStyle = '#4FA3FF'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); [-14, 2, 18].forEach((x) => { c.moveTo(x, 18); c.lineTo(x - 4, 30); }); c.stroke();
+    },
+    (c) => { c.fillStyle = '#7B4FE0'; c.font = '700 40px Archivo, system-ui, sans-serif'; c.fillText('Zzz', 0, 3); }, // Zzz
+    (c) => { c.fillStyle = '#9B7BE8'; [[-16, 8, 17], [8, 6, 20], [2, -14, 16], [-20, -8, 12]].forEach(([x, y, r]) => { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); }); }, // purple smoke
+    (c) => { c.fillStyle = '#F2C230'; c.beginPath(); c.moveTo(8, -34); c.lineTo(-18, 6); c.lineTo(-2, 6); c.lineTo(-10, 34); c.lineTo(20, -8); c.lineTo(3, -8); c.closePath(); c.fill(); }, // bolt
+  ];
+  const fxTex = ICONS.map((_, i) => canvasTex(128, 128, (c) => {
+    c.save(); c.translate(64, 64);
+    c.beginPath(); c.arc(0, 0, 58, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill();
+    c.lineWidth = 3; c.strokeStyle = '#1E1630'; c.stroke();
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    drawIcon[i](c);
+    c.restore();
+  }));
+  const fxSprites = Array.from({ length: POOL }, () => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTex[0], transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+    s.visible = false; s.raycast = () => {}; s.userData.k = -1;
+    scene.add(s);
+    return s;
+  });
+  const emo = createEmotion();
+  const emoPose = emo.pose, emoFx = emo.fx;
+  const eyeBase = new THREE.Color(), _emoCol = new THREE.Color();
+  let emoTintOn = false, idleTimer = 0;
+  const nowS = () => performance.now() * 0.001;
+  emo.touch(nowS());
+
   // ---------- characters: all three are built now and only shown or hidden afterwards ----------
   const bot = new THREE.Group();
   scene.add(bot);
@@ -445,7 +517,7 @@ export async function createWorkshop(container, opts = {}) {
     const outer = new THREE.Group(), anim = new THREE.Group(), inner = new THREE.Group(), wrap = new THREE.Group();
     wrap.matrixAutoUpdate = false;
     inner.add(wrap); anim.add(inner); outer.add(anim); rig.group.add(outer);
-    return { outer, anim, inner, wrap, pivot: V3(), has: false, tw: false, dir: V3(), center: V3(), size: V3() };
+    return { outer, anim, inner, wrap, pivot: V3(), has: false, tw: false, sd: 1, dir: V3(), center: V3(), size: V3() };
   }
 
   // nodes -> clones carrying their original world pose inside the GLB frame
@@ -551,7 +623,11 @@ export async function createWorkshop(container, opts = {}) {
       } else if (slotName === 'hand') {
         at.copy(kd.sock.handR);
       } else if (kd.sock.hat) at.copy(kd.sock.hat);
-      else at.set(hc.x, top - hs.y * (HAT_SINK[k] ?? 0.05), hc.z);
+      else {
+        // seat the brim on the head's real top surface (raycast at load); the bbox top is only the fallback
+        const sy = headSurfaceY(kd);
+        at.set(hc.x, sy !== null ? sy - hs.y * 0.01 : top - hs.y * (HAT_SINK[k] ?? 0.05), hc.z);
+      }
       const g = holder(slotName === 'head_top' ? 'head' : 'body');
       g.position.copy(at);
       const model = gl.scene.clone(true);
@@ -596,6 +672,16 @@ export async function createWorkshop(container, opts = {}) {
     if (ok) Object.assign(rig.fit, { cy: (fb.min.y + fb.max.y) / 2, hh: Math.max(0.3, sz.y), hw: Math.max(0.3, Math.abs(fb.min.x), Math.abs(fb.max.x)) });
     const hs = rig.slots.head;
     rig.headTop.set(hs.center.x, hs.center.y + hs.size.y * 0.5, hs.center.z);
+    // arms swing from the shoulder (emotion poses): pivot at the top of each arm, `sd` = which way is outward
+    const bodyX = rig.slots.body.has ? rig.slots.body.center.x : 0;
+    ['armL', 'armR'].forEach((key, i) => {
+      const s = rig.slots[key];
+      if (!s.has) return;
+      s.pivot.set(s.center.x, s.center.y + s.size.y * 0.38, s.center.z);
+      s.inner.position.copy(s.pivot).negate();
+      s.anim.position.copy(s.pivot);
+      s.sd = Math.abs(s.center.x - bodyX) > 0.01 ? Math.sign(s.center.x - bodyX) : (i ? 1 : -1);
+    });
     // where each accessory sits (bot-local), so its dissect label can point at it
     buildAccessories(rig, kd);
     scene.updateMatrixWorld(true);
@@ -640,9 +726,8 @@ export async function createWorkshop(container, opts = {}) {
   let time = 0, phase = 0, raf = 0, alive = true, running = false, paused = false, lastActive = 0, camDirty = true;
   let yaw = 0, pitch = 0, stepK = 0, stepGoal = 0, popT = 1;
   let hopY = 0, hopV = 0, landK = 0, flashT = 1, iconA = 0, iconShown = -1;
-  let moodOv = -1, moodOvUntil = 0;
+  let lastClickMs = -1e9; // double click detection
   const MC = new Float32Array(MOOD[0]); // eased mood values
-  const clicks = new Float64Array(4).fill(-1e9); let clickI = 0;
   const gaze = { x: 0, y: 0, touch: false };
   let leverT = 0, leverV = 0, leverOn = true, awake = false, seq = null, resolveSeq = null;
   const labRect = { l: 0, t: 0, w: 1, h: 1 };
@@ -714,6 +799,7 @@ export async function createWorkshop(container, opts = {}) {
     }
     if (kindCh || prev.eye !== r.eye) {
       shared.uEye.value.set(EYE_COLORS[eyeColorOf(r.eye)]);
+      eyeBase.copy(shared.uEye.value);
       eyeMul = EYE_LEVELS[eyeLevelOf(r.eye)];
       for (let i = 0; i < rigs.length; i++) rigs[i].orbs[1].m.material.color.set(EYE_COLORS[eyeColorOf(r.eye)]);
     }
@@ -825,12 +911,24 @@ export async function createWorkshop(container, opts = {}) {
   function hop() { if (!reduced()) hopV = Math.max(hopV, 2.2); emit('hop'); poke(); }
   function botClick() {
     const now = performance.now();
-    clicks[clickI++ & 3] = now;
-    let n = 0;
-    for (let i = 0; i < 4; i++) if (now - clicks[i] < 1200) n++;
-    if (n >= 3) { moodOv = 4; moodOvUntil = time + 1.8; if (!reduced()) hopV = Math.max(hopV, 1.4); emit('hop'); }
-    else { moodOv = 1; moodOvUntil = time + 1.4; hop(); }
+    const prev = emo.state; // the emotion before this click: it decides the speech context
+    const dbl = now - lastClickMs < 380;
+    lastClickMs = dbl ? -1e9 : now;
+    if (dbl) { emo.setEmotion('startled', now * 0.001); if (!reduced()) hopV = Math.max(hopV, 1.4); emit('hop'); }
+    else { emo.setEmotion('happy', now * 0.001); hop(); }
+    emit('botclick', { double: dbl, prev });
     poke();
+  }
+  // any input counts as activity for the idle timer (sleepy after 25 s)
+  const onAct = () => emo.touch(nowS());
+  function armIdle(retryMs = 0) {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (!alive) return;
+      const due = emo.idleDue(nowS());
+      if (due) poke(); // the loop's next tick turns idle into sleepy
+      armIdle(due ? 5000 : 0); // a paused or hidden loop is retried slowly
+    }, retryMs || Math.max(500, emo.msToSleep(nowS()) + 50));
   }
   const onDown = (e) => {
     if (embed || !interactive) return;
@@ -885,6 +983,8 @@ export async function createWorkshop(container, opts = {}) {
   cv.addEventListener('pointercancel', onUp);
   cv.addEventListener('wheel', onWheel, { passive: false });
   window.addEventListener('pointermove', onWinMove);
+  ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach((n) => window.addEventListener(n, onAct, { passive: true, capture: true }));
+  armIdle();
   const onVis = () => { if (!document.hidden) poke(); };
   document.addEventListener('visibilitychange', onVis);
   const onRm = () => poke();
@@ -903,6 +1003,7 @@ export async function createWorkshop(container, opts = {}) {
   function finishSeq() {
     seq = null; awake = true; leverV = 0;
     resetFx();
+    emo.setEmotion('celebrate', nowS());
     emit('wake');
     resolveSeq?.(true); resolveSeq = null;
   }
@@ -984,7 +1085,7 @@ export async function createWorkshop(container, opts = {}) {
     if (part === 'head') return 'dx.spec.head.' + tag;
     if (part === 'body') return 'dx.spec.body.' + tag;
     if (part === 'arms') return R.slots.armL.has || R.slots.armR.has ? 'dx.spec.arms.' + tag : null;
-    if (part === 'acc') return cur.accessory > 0 ? `dx.spec.acc.${k}.${cur.accessory}` : null;
+    if (part === 'acc') return cur.accessory > 0 && R.acc[cur.accessory] ? `dx.spec.acc.${k}.${cur.accessory}` : null; // no model, no label
     return null;
   }
   function fillLabels() {
@@ -1030,7 +1131,7 @@ export async function createWorkshop(container, opts = {}) {
   }
   const onLang = () => fillLabels();
   document.addEventListener('langchange', onLang);
-  const _lv = new THREE.Vector3();
+  const _lv = new THREE.Vector3(), _hs = new THREE.Vector3();
   const byX = (p, q) => p.ax - q.ax;
   const byY = (p, q) => p.ay - q.ay;
   function updateLabels() {
@@ -1167,13 +1268,14 @@ export async function createWorkshop(container, opts = {}) {
     }
 
     if (R) {
-      // mood: eased towards the active mood (a click reaction overrides the recipe's mood for a moment)
-      if (moodOv >= 0 && time >= moodOvUntil) moodOv = -1;
-      const mi = moodOv >= 0 ? moodOv : cur ? cur.mood : 0;
+      // emotion: state machine writes emoPose / emoFx (numbers only); the renderer reads them below
+      emo.tick(dt, nowS(), rm);
+      if (emo.busy) busy = true;
+      // mood: eased towards the recipe's mood
+      const mi = cur ? cur.mood : 0;
       const tgt = MOOD[mi];
       const fm = 1 - Math.exp(-dt * 6);
       for (let i = 0; i < 7; i++) { const d = tgt[i] - MC[i]; if (Math.abs(d) > 0.002) busy = true; MC[i] += d * fm; }
-      if (moodOv >= 0) busy = true;
       phase += dt * MC[3];
 
       // hop (click) and landing squash
@@ -1191,9 +1293,13 @@ export async function createWorkshop(container, opts = {}) {
       if (popT < 1) { popT = rm ? 1 : Math.min(1, popT + dt); busy = true; }
       const sl = R.slots;
       const bob = rm ? 0 : (0.5 + 0.5 * Math.sin(phase)) * MC[2];
-      bot.position.y = hopY + seqLift + bob;
-      bot.scale.y = rm ? 1 : 1 + MC[4] * Math.sin(phase * 1.3) - landK * 0.08;
-      bot.scale.x = bot.scale.z = rm ? 1 : 1 - MC[4] * 0.5 * Math.sin(phase * 1.3) + landK * 0.05;
+      const hh = R.fit.hh;
+      bot.position.y = hopY + seqLift + bob + emoPose.lift * hh;
+      bot.rotation.set(0, emoPose.spin, emoPose.sway);
+      bot.scale.y = (rm ? 1 : 1 + MC[4] * Math.sin(phase * 1.3) - landK * 0.08) + emoPose.squash;
+      bot.scale.x = bot.scale.z = (rm ? 1 : 1 - MC[4] * 0.5 * Math.sin(phase * 1.3) + landK * 0.05) - emoPose.squash * 0.5;
+      if (sl.armL.has) sl.armL.anim.rotation.z = emoPose.armL * sl.armL.sd;
+      if (sl.armR.has) sl.armR.anim.rotation.z = emoPose.armR * sl.armR.sd;
 
       // head pose: mood + look. Gaze is plain math on the last pointer position.
       let ty = 0, tp = 0;
@@ -1205,18 +1311,20 @@ export async function createWorkshop(container, opts = {}) {
       const yawOld = yaw, pitchOld = pitch;
       yaw = lerp(yaw, ty, fy); pitch = lerp(pitch, tp, fy);
       if (Math.abs(yaw - yawOld) + Math.abs(pitch - pitchOld) > 0.0004) busy = true;
-      sl.head.anim.rotation.set(rm ? 0 : pitch + MC[0], rm ? 0 : yaw, rm ? 0 : MC[1]);
+      sl.head.anim.rotation.set(rm ? 0 : pitch + MC[0] + emoPose.pitch, rm ? 0 : yaw + emoPose.yaw, rm ? 0 : MC[1] + emoPose.roll);
       if (!sl.head.tw) {
         const pop = popT < 1 ? Math.sin(popT * Math.PI) : 0;
         sl.head.anim.scale.setScalar(1 + 0.06 * pop);
         sl.head.anim.position.copy(sl.head.pivot).y += 0.05 * pop;
       }
-      // eyes: glow follows intensity level, wake state and mood
+      // eyes: glow follows intensity level, wake state, mood and emotion; the emotion also shifts the glow colour
       if (!seq) {
-        const g = glowOv !== null ? glowOv : (awake ? 1 : T.sleepGlow) * eyeMul * MC[5];
+        const g = glowOv !== null ? glowOv : (awake ? 1 : T.sleepGlow) * eyeMul * MC[5] * emoPose.glow;
         const dg = g - shared.uGlow.value;
         if (Math.abs(dg) > 0.002) { shared.uGlow.value += dg * (1 - Math.exp(-dt * 6)); busy = true; }
       }
+      if (emoPose.tint > 0.002) { emoTintOn = true; _emoCol.setRGB(emoPose.tr, emoPose.tg, emoPose.tb); shared.uEye.value.copy(eyeBase).lerp(_emoCol, emoPose.tint); }
+      else if (emoTintOn) { emoTintOn = false; shared.uEye.value.copy(eyeBase); }
       if (R.glint) R.glint.scale.setScalar(R.glintBase * (rm ? 0.8 : 0.55 + 0.45 * Math.sin(time * 3.2)));
 
       // mood icon
@@ -1227,7 +1335,7 @@ export async function createWorkshop(container, opts = {}) {
         if (iconA < 0.05) { iconShown = want; iconA = 0; if (want >= 0) iconTex.offset.x = want * 0.25; }
         busy = true;
       } else {
-        const goal = want >= 0 && dxCur < 0.05 && !ghostOn ? 1 : 0;
+        const goal = want >= 0 && dxCur < 0.05 && !ghostOn && emo.state === 'idle' ? 1 : 0;
         const di = goal - iconA;
         if (Math.abs(di) > 0.01) { iconA += di * fi; busy = true; } else iconA = goal;
       }
@@ -1236,6 +1344,19 @@ export async function createWorkshop(container, opts = {}) {
       if (iconSprite.visible) {
         const fl = rm ? 0 : Math.sin(phase * 0.7) * R.fit.hh * 0.015;
         iconSprite.position.y = R.headTop.y + R.fit.hh * 0.12 + fl;
+      }
+
+      // emotion icons: pool sprites follow the head (bot-local head top plus the bot's own lift and step)
+      const showFx = dxCur < 0.05 && !ghostOn;
+      const hz = R.headTop;
+      for (let i = 0; i < POOL; i++) {
+        const sp = fxSprites[i], k = emoFx.kind[i];
+        if (k < 0 || !showFx) { if (sp.visible) sp.visible = false; continue; }
+        if (sp.userData.k !== k) { sp.userData.k = k; sp.material.map = fxTex[k]; }
+        sp.visible = true;
+        sp.position.set(hz.x + emoFx.x[i] * hh, hz.y + bot.position.y + emoFx.y[i] * hh, hz.z + bot.position.z);
+        sp.scale.setScalar(emoFx.s[i] * hh);
+        sp.material.opacity = emoFx.a[i];
       }
 
       // dissect and Ghost Vision
@@ -1319,6 +1440,7 @@ export async function createWorkshop(container, opts = {}) {
   }
 
   function warm() {
+    fxTex.forEach((x) => renderer.initTexture(x)); // upload the emotion icons now, not on the first click
     scene.traverse((o) => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(hookGain); });
     setupBloom();
     const saved = [];
@@ -1356,6 +1478,9 @@ export async function createWorkshop(container, opts = {}) {
   function dispose() {
     alive = false; cancelAnimationFrame(raf); ro.disconnect();
     window.removeEventListener('pointermove', onWinMove);
+    ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach((n) => window.removeEventListener(n, onAct, { capture: true }));
+    clearTimeout(idleTimer);
+    fxTex.forEach((x) => x.dispose()); fxSprites.forEach((s) => s.material.dispose());
     document.removeEventListener('langchange', onLang);
     document.removeEventListener('visibilitychange', onVis);
     rmq.removeEventListener('change', onRm);
@@ -1367,16 +1492,23 @@ export async function createWorkshop(container, opts = {}) {
   }
 
   // Renders one kind alone into a square transparent canvas, using the live renderer so tone mapping and colours match the screen.
-  const _neutral = { head: new THREE.Euler(), sy: 1, z: 0, y: 0 };
+  const _neutral = { head: new THREE.Euler(), sy: 1, z: 0, y: 0, rx: 0, ry: 0, rz: 0, sx: 1, al: 0, ar: 0, glow: 1 };
   function renderRig(rig, size, out) {
-    const hidden = [...props, blob, ...bolts, flashSprite, iconSprite, seam];
+    const hidden = [...props, blob, ...bolts, flashSprite, iconSprite, seam, ...fxSprites];
     const was = hidden.map((o) => o.visible);
     hidden.forEach((o) => { o.visible = false; });
     const wasR = rigs.map((r) => r.group.visible);
     rigs.forEach((r) => { r.group.visible = r === rig; });
     const head = rig.slots.head.anim;
-    _neutral.head.copy(head.rotation); _neutral.sy = bot.scale.y; _neutral.z = bot.position.z; _neutral.y = bot.position.y;
-    head.rotation.set(0, 0, 0); bot.scale.set(1, 1, 1); bot.position.y = 0;
+    _neutral.head.copy(head.rotation); _neutral.sy = bot.scale.y; _neutral.sx = bot.scale.x; _neutral.z = bot.position.z; _neutral.y = bot.position.y;
+    _neutral.rx = bot.rotation.x; _neutral.ry = bot.rotation.y; _neutral.rz = bot.rotation.z;
+    _neutral.al = rig.slots.armL.anim.rotation.z; _neutral.ar = rig.slots.armR.anim.rotation.z;
+    // snapshots always show the bot at rest: no emotion pose, glow or eye colour shift
+    _neutral.glow = shared.uGlow.value;
+    shared.uGlow.value = _neutral.glow / Math.max(0.2, emoPose.glow);
+    if (emoTintOn) shared.uEye.value.copy(eyeBase);
+    head.rotation.set(0, 0, 0); bot.scale.set(1, 1, 1); bot.position.y = 0; bot.rotation.set(0, 0, 0);
+    rig.slots.armL.anim.rotation.z = 0; rig.slots.armR.anim.rotation.z = 0;
     const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 60);
     const tanH = Math.tan((cam.fov * Math.PI) / 360);
     const dist = Math.max(rig.fit.hh * 1.15, rig.fit.hw * 2 * 1.15) / (2 * tanH);
@@ -1392,7 +1524,11 @@ export async function createWorkshop(container, opts = {}) {
       GAIN.value = BLOOM_ON ? BLOOM.gain : 1;
       hidden.forEach((o, i) => { o.visible = was[i]; });
       rigs.forEach((r, i) => { r.group.visible = wasR[i]; });
-      head.rotation.copy(_neutral.head); bot.scale.y = _neutral.sy; bot.position.y = _neutral.y;
+      head.rotation.copy(_neutral.head); bot.scale.set(_neutral.sx, _neutral.sy, _neutral.sx); bot.position.y = _neutral.y;
+      bot.rotation.set(_neutral.rx, _neutral.ry, _neutral.rz);
+      rig.slots.armL.anim.rotation.z = _neutral.al; rig.slots.armR.anim.rotation.z = _neutral.ar;
+      shared.uGlow.value = _neutral.glow;
+      if (emoTintOn) { _emoCol.setRGB(emoPose.tr, emoPose.tg, emoPose.tb); shared.uEye.value.copy(eyeBase).lerp(_emoCol, emoPose.tint); }
       layout();
     }
     poke();
@@ -1440,7 +1576,18 @@ export async function createWorkshop(container, opts = {}) {
     pulse() { hop(); flashT = 0; startSeam(R.slots.body); emit('stitch'); },
     resetView() { oAzg = 0; oElg = 0.12; oZg = 1; poke(); },
     setLeverEnabled(on) { leverOn = !!on; },
-    setPaused(v) { paused = !!v; if (!paused) poke(); },
+    setPaused(v) { paused = !!v; if (!paused) { emo.touch(nowS()); poke(); } },
+    // emotion: idle, happy, thinking, sad, sleepy, startled, celebrate. Returns false for an unknown name.
+    emote(name) { const ok = emo.setEmotion(name, nowS()); if (ok) poke(); return ok; },
+    get emotion() { return emo.state; },
+    // viewport position (px) of the top of the head, written into `out` ({x, y}); used to place the speech bubble
+    headScreen(out) {
+      if (!R || W < 2) return out;
+      _hs.set(R.headTop.x, R.headTop.y + R.fit.hh * 0.04, R.headTop.z).applyMatrix4(bot.matrixWorld).project(camera);
+      out.x = (_hs.x * 0.5 + 0.5) * W + labRect.l;
+      out.y = (-_hs.y * 0.5 + 0.5) * H + labRect.t;
+      return out;
+    },
     poke,
     // pre-rendered cards for the character picker (one transparent canvas per kind)
     thumbnails(size = 320) { return rigs.map((r) => renderRig(r, size, blank(size))); },
