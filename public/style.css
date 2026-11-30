@@ -29,7 +29,7 @@ svg path{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;str
 .veil{position:fixed;inset:0;z-index:1;pointer-events:none;background:
   linear-gradient(180deg,rgba(10,6,18,.55) 0,rgba(10,6,18,0) 18%,rgba(10,6,18,0) 70%,rgba(10,6,18,.7) 100%)}
 /* 左上斜射下來的一道月光（像夜裡的光束穿過薄霧） */
-.veil::before{content:"";position:absolute;left:-18%;top:-30%;width:70%;height:120%;background:linear-gradient(90deg,rgba(125,60,255,0) 0,rgba(125,60,255,.10) 40%,rgba(244,227,176,.12) 52%,rgba(125,60,255,.06) 64%,rgba(125,60,255,0) 100%);transform:rotate(-32deg);filter:blur(30px);mix-blend-mode:screen}
+.veil::before{content:"";position:absolute;left:-18%;top:-30%;width:70%;height:120%;background:linear-gradient(90deg,rgba(125,60,255,0) 0,rgba(125,60,255,.10) 40%,rgba(244,227,176,.05) 52%,rgba(125,60,255,.06) 64%,rgba(125,60,255,0) 100%);transform:rotate(-32deg);filter:blur(30px);mix-blend-mode:screen}
 .loader{position:fixed;inset:0;z-index:50;display:grid;place-content:center;justify-items:center;gap:18px;background:var(--bg);transition:opacity .8s .2s,visibility 0s 1s}
 .loader i{display:block;width:160px;height:1px;background:var(--line);position:relative;overflow:hidden}
 .loader i::after{content:"";position:absolute;inset:0;background:var(--accent);transform:scaleX(var(--p,0));transform-origin:left;transition:transform .3s}

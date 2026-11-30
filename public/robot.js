@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { t, bot, applyLang, getLang } from './i18n.js?v=3';
+import { t, bot, applyLang, getLang } from './i18n.js?v=4';
 
 const V3 = THREE.Vector3;
 const PLAY = document.body.dataset.mode === 'play';
@@ -90,9 +90,9 @@ const radialTex = (stops, size = 512) => canvasTex((g, s) => {
 const LIGHTS = {
   pumpkin: { // 南瓜夜：紫黑背景、橘色主燈、紫色輪廓燈、地面一圈橘色光池
     bg: [[0, '#2b1748'], [0.32, '#1a0f2c'], [0.7, '#120a1c'], [1, '#0a0612']], envBg: '#0a0612',
-    env: [[6, 6, [0, 9, 1.5], '#ffd2a8', 1.7], [1.6, 7, [-6, 3, 3], '#ff7a1a', 2.6], [1.4, 7, [6, 3, -3], '#7d3cff', 3.0], [6, 1.2, [0, 1.5, -7], '#5a2ec0', 1.1], [4, 1, [2, 0.5, 6], '#fff0dc', 0.5]],
-    key: ['#ff8a2e', 2.5, 6], rim: ['#7d3cff', 3.4], hemi: ['#6a3fb8', '#0a0612', 0.5],
-    floor: '#0d0716', pool: 'rgba(255,122,26,0.34)', shadow: 0.62, exposure: 1.08,
+    env: [[6, 6, [0, 9, 1.5], '#fff4e6', 2.2], [0.8, 7, [-6, 3, 3], '#ff7a1a', 2.6], [0.8, 7, [6, 3, -3], '#7d3cff', 3.0], [6, 1.2, [0, 1.5, -7], '#5a2ec0', 1.1], [4, 1, [2, 0.5, 6], '#fff0dc', 0.5]],
+    key: ['#ffd9b0', 2.2, 6], rim: ['#7d3cff', 2.0], hemi: ['#8a7ab8', '#0a0612', 0.3],
+    floor: '#0d0716', pool: 'rgba(255,122,26,0.34)', shadow: 0.62, exposure: 1.0,
   },
   studio: {
     bg: [[0, '#1c2c48'], [0.35, '#0d1626'], [0.75, '#05070c'], [1, '#030407']], envBg: '#020306',
@@ -340,6 +340,36 @@ const dishQ0 = dishNode ? dishNode.quaternion.clone() : null;
 const _q = new THREE.Quaternion(), _ax = new V3();
 robot.updateMatrixWorld(true);
 const modPos = modules.map((m) => m.group.getWorldPosition(new V3()));
+
+/* ---------- 南瓜燈眼（F2）：貼在 faceplate_shell 前面，跟著它一起拆開 ---------- */
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const eye = (() => {
+  let host = byName('faceplate_shell'), box = new THREE.Box3();
+  if (host) box.setFromObject(host);
+  else {
+    console.warn('[eye] faceplate_shell not found, using head bounding box');
+    host = byName('helmet_shell') || robot;
+    box.setFromObject(host);
+  }
+  const size = box.getSize(new V3()), ctr = box.getCenter(new V3());
+  if (!(size.x > 0)) return null;
+  const tex = canvasTex((g, w, h) => { // 兩條斜眼縫＋一條細笑縫，幾何線條，不卡通
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = '#8cff3a'; g.shadowColor = '#8cff3a'; g.shadowBlur = 26;
+    const slit = (s) => { g.beginPath(); g.moveTo(w / 2 + s * 40, h * 0.40); g.lineTo(w / 2 + s * 190, h * 0.27); g.lineTo(w / 2 + s * 170, h * 0.44); g.closePath(); g.fill(); };
+    slit(-1); slit(1);
+    g.fillRect(w * 0.26, h * 0.70, w * 0.48, 7);
+  }, 512, 512);
+  const mat = new THREE.MeshBasicMaterial({ map: tex, color: GREEN, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0 });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+  mesh.name = 'eye_overlay'; mesh.renderOrder = 11; mesh.raycast = () => {}; // 不參與點選
+  const ws = host.getWorldScale(new V3());
+  mesh.scale.set(size.x * 0.58 / ws.x, size.y * 0.6 / ws.y, 1);
+  mesh.position.copy(host.worldToLocal(new V3(ctr.x, ctr.y, box.max.z + 0.003)));
+  host.add(mesh);
+  return mat;
+})();
+let eyeI = 0;
 
 /* ---------- 光色：模組、介面強調色一起換 ---------- */
 function setAccent(hex) {
@@ -670,6 +700,11 @@ function tick() {
   const memE = memPart ? memPart.e : 0;
   memBoards.forEach((b, n) => (b.position.y = b.userData.baseY + n * 0.03 * Math.max(memE, selW[2] * 0.6)));
   if (dishNode) dishNode.quaternion.copy(dishQ0).multiply(_q.setFromAxisAngle(_ax.set(0, 1, 0), time * 0.7));
+  if (eye) { // 眼睛：選到視覺模組時亮到峰值；待機只有低幅度燭火閃爍
+    const want = 0.45 + 0.55 * Math.min(1, selW[0]);
+    eyeI += (want - eyeI) * k(REDUCED ? 5 : 4);
+    eye.opacity = eyeI * (REDUCED ? 1 : 1 + 0.1 * Math.sin(time * 14.1) * Math.sin(time * 5.3));
+  }
   modules.forEach((mod, i) => {
     const base = PLAY ? (pulseOn ? 0.45 + Math.sin(time * 2.2 + i * 1.3) * 0.3 : 0.35) : 0.2;
     const g = base + selW[i] * (1.1 + Math.sin(time * 3) * 0.15);

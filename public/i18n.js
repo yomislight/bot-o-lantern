@@ -62,7 +62,7 @@ export const STR = {
     'notify.ph': '電子郵件', 'notify.btn': '通知我',
     'notify.fine': '僅用於上架通知。',
     'notify.ok': '已登記。下一個模組上架時通知你。', 'notify.sending': '送出中…', 'notify.err': '暫時無法送出，請稍後再試。', 'notify.bad': '電子郵件格式似乎不正確。',
-    'foot.disc': 'BT-4 是 Phantom Forge 的展示樣品。',
+    'foot.disc': 'BT-4 萬聖節版是展示用的樣品模型。',
     // 試玩頁
     'pl.back': '返回', 'pl.title': '試玩',
     'pl.tab.light': '燈光', 'pl.tab.xray': '透視', 'pl.tab.tear': '拆解', 'pl.tab.mod': '模組',
@@ -101,7 +101,7 @@ export const STR = {
     'notify.ph': 'Email address', 'notify.btn': 'Notify me',
     'notify.fine': 'Used only for launch notices.',
     'notify.ok': 'You\u2019re on the list. We\u2019ll write when the next module lands.', 'notify.sending': 'Sending\u2026', 'notify.err': 'Couldn\u2019t send just now. Please try again shortly.', 'notify.bad': 'That email address doesn\u2019t look right.',
-    'foot.disc': 'BT-4 is a sample model for Phantom Forge.',
+    'foot.disc': 'BT-4 Haunted Edition is a showcase sample model.',
     'pl.back': 'Back', 'pl.title': 'Play',
     'pl.tab.light': 'Lighting', 'pl.tab.xray': 'X-Ray', 'pl.tab.tear': 'Teardown', 'pl.tab.mod': 'Modules',
     'pl.scene': 'Scene', 'pl.angle': 'Key light', 'pl.glow': 'Glow', 'pl.pulse': 'Module pulse',
