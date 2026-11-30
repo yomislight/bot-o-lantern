@@ -1,6 +1,6 @@
 // Bot-o-Lantern lab UI: pickers, lever, status. Scene logic lives in workshop.js.
 import { t, applyLang } from './i18n.js?v=6';
-import { createWorkshop } from './workshop.js?v=1';
+import { createWorkshop } from './workshop.js?v=2';
 import { DEFAULT, KINDS, MAIN_COLORS, EYE_COLORS, decode, sanitize, pad4 } from './bots.js?v=1';
 
 const $ = (s) => document.querySelector(s);

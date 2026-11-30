@@ -90,10 +90,9 @@ function makeTint(shared) {
         vec3 nP = (vObjPos - uBoxMin) / max(uBoxMax - uBoxMin, vec3(1e-4));
         float region = smoothstep(0.5, 0.62, nP.z) * smoothstep(0.25, 0.4, nP.y) * (1.0 - smoothstep(0.78, 0.92, nP.y));
         float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-        float eyeMask = region * mix(smoothstep(0.7, 0.88, lum), 1.0 - smoothstep(0.05, 0.18, lum), uMode) * uUseEye;
-        diffuseColor.rgb = mix(diffuseColor.rgb, uMain * (0.3 + 1.1 * lum), uMix * (1.0 - eyeMask));
-        diffuseColor.rgb *= 1.0 - 0.65 * eyeMask;`)
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uEye * eyeMask * uGlow * 2.2;');
+        float eyeMask = region * (1.0 - uMode) * smoothstep(0.9, 0.96, lum) * uUseEye;
+        diffuseColor.rgb = mix(diffuseColor.rgb, uMain * (0.3 + 1.1 * lum), uMix * (1.0 - eyeMask));`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);\ntotalEmissiveRadiance += uEye * (eyeMask * uGlow * 0.7 + rimF * uMode * uUseEye * uGlow * 0.35);');
     };
     m.customProgramCacheKey = () => 'bol-tint';
     return m;
@@ -110,7 +109,8 @@ export async function createWorkshop(container, { onProgress } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
@@ -120,23 +120,25 @@ export async function createWorkshop(container, { onProgress } = {}) {
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.3;
+  scene.environmentIntensity = 0.7;
 
   // lights (Pumpkin Night): warm key, purple rim, dim fill, a lamp over the bench
-  const key = new THREE.DirectionalLight(0xffb070, 2.6);
+  const key = new THREE.DirectionalLight(0xfff0e0, 2.8);
   key.position.set(2.2, 3.4, 3.2);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
   Object.assign(key.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 0.5, far: 10 });
   key.shadow.camera.updateProjectionMatrix();
   key.shadow.bias = -0.0004;
-  const rim = new THREE.DirectionalLight(0x7d3cff, 3.2);
+  const rim = new THREE.DirectionalLight(0x7d3cff, 1.6);
   rim.position.set(-3, 2.4, -3);
-  const hemi = new THREE.HemisphereLight(0x6b4ca0, 0x120a1c, 0.8);
-  const lamp = new THREE.PointLight(0xff9a45, 6, 7, 2);
+  const hemi = new THREE.HemisphereLight(0xfff6ea, 0x4a3b5e, 1.1);
+  const fill = new THREE.DirectionalLight(0xf4f6ff, 1.2);
+  fill.position.set(-3, 1.6, 3.5);
+  const lamp = new THREE.PointLight(0xffc890, 3, 7, 2);
   lamp.position.set(0, 2.3, 1.4);
-  scene.add(key, rim, hemi, lamp);
-  const base = { key: key.intensity, rim: rim.intensity, hemi: hemi.intensity, lamp: lamp.intensity, env: scene.environmentIntensity };
+  scene.add(key, rim, fill, hemi, lamp);
+  const base = { key: key.intensity, rim: rim.intensity, hemi: hemi.intensity, fill: fill.intensity, lamp: lamp.intensity, env: scene.environmentIntensity };
 
   // lab bench
   const benchMat = new THREE.MeshStandardMaterial({ color: 0x1c1230, roughness: 0.55, metalness: 0.35 });
@@ -225,7 +227,7 @@ export async function createWorkshop(container, { onProgress } = {}) {
   // ---------- bot assembly ----------
   const bot = new THREE.Group();
   scene.add(bot);
-  const shared = { uMain: { value: new THREE.Color('#ffffff') }, uMix: { value: 0 }, uEye: { value: new THREE.Color('#8cff3a') }, uGlow: { value: 0.12 } };
+  const shared = { uMain: { value: new THREE.Color('#ffffff') }, uMix: { value: 0 }, uEye: { value: new THREE.Color('#8cff3a') }, uGlow: { value: 0.08 } };
   const tint = makeTint(shared);
   const makeSlot = () => { const anim = new THREE.Group(); const inner = new THREE.Group(); anim.add(inner); bot.add(anim); return { anim, inner, mats: [], pivot: new THREE.Vector3(), has: false }; };
   const slots = { body: makeSlot(), head: makeSlot(), held: makeSlot() };
@@ -246,6 +248,20 @@ export async function createWorkshop(container, { onProgress } = {}) {
   function cloneNode(node, wrapper, s, { eyes, mode }) {
     const c = node.clone(true);
     node.matrixWorld.decompose(c.position, c.quaternion, c.scale);
+    // a donor node may contain other parts (e.g. body holding the head): keep only its own geometry
+    const nested = [];
+    // never strip the donor's own primitives: GLTFLoader names multi-primitive child meshes after the node
+    const own = node.name.replace(/\.\d+$/, '');
+    c.traverse((o) => {
+      if (o === c || !/^(part_|socket_)/.test(o.name)) return;
+      if (o.name.startsWith(own) && !/^socket_/.test(o.name)) return;
+      nested.push(o);
+    });
+    const hadMesh = (() => { let h = false; c.traverse((o) => { if (o.isMesh) h = true; }); return h; })();
+    nested.forEach((o) => o.removeFromParent());
+    if (hadMesh && !(() => { let h = false; c.traverse((o) => { if (o.isMesh) h = true; }); return h; })()) {
+      console.warn('[workshop] nested strip removed all meshes of', node.name);
+    }
     c.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = true; o.receiveShadow = true;
@@ -280,6 +296,9 @@ export async function createWorkshop(container, { onProgress } = {}) {
     }
   }
 
+  const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
+  const fit = { cy: 0.5, hh: 1, hw: 0.5, ok: false, logged: false };
+  if (DEBUG) window.__bol = { camera, bot, fit, slots };
   const tr = (v) => new THREE.Matrix4().makeTranslation(v.x, v.y, v.z);
   function setRecipe(rec, { animate = true } = {}) {
     const r = sanitize(rec);
@@ -314,6 +333,29 @@ export async function createWorkshop(container, { onProgress } = {}) {
       } else clearSlot(slots.held);
     }
 
+    // bbox of the assembled bot in its final pose (no stitch offset, no head turn)
+    const saved = Object.values(slots).map((s) => [s, s.anim.position.clone(), s.anim.scale.clone(), s.anim.rotation.clone()]);
+    Object.values(slots).forEach((s) => { s.anim.position.copy(s.pivot); s.anim.scale.setScalar(1); s.anim.rotation.set(0, 0, 0); });
+    bot.updateMatrixWorld(true);
+    const fb = new THREE.Box3();
+    Object.values(slots).forEach((s) => { if (s.has) fb.expandByObject(s.inner); });
+    saved.forEach(([s, p, sc, ro]) => { s.anim.position.copy(p); s.anim.scale.copy(sc); s.anim.rotation.copy(ro); });
+    bot.updateMatrixWorld(true);
+    // world-space box; ignore anything non-finite or absurd and keep the defaults
+    const sz = fb.getSize(new THREE.Vector3());
+    const okBox = !fb.isEmpty() && [fb.min, fb.max].every((v) => Number.isFinite(v.x + v.y + v.z)) && sz.y > 0.05 && sz.y < 8 && sz.x < 8;
+    if (okBox) {
+      fit.cy = (fb.min.y + fb.max.y) / 2;
+      fit.hh = Math.max(0.3, sz.y);
+      fit.hw = Math.max(0.3, Math.abs(fb.min.x), Math.abs(fb.max.x));
+      fit.ok = true;
+    } else fit.ok = false;
+    layout();
+    if (DEBUG && !fit.logged && fit.ok) {
+      fit.logged = true;
+      console.info('[bol] fit', { ...fit, min: fb.min.toArray(), max: fb.max.toArray() }, 'camera', camera.position.toArray().map((n) => +n.toFixed(2)), 'W,H', W, H);
+    }
+
     shared.uMain.value.set(MAIN_COLORS[r.color]);
     shared.uMix.value = r.color === 0 ? 0 : 0.85;
     shared.uEye.value.set(EYE_COLORS[r.eye]);
@@ -323,21 +365,28 @@ export async function createWorkshop(container, { onProgress } = {}) {
   // ---------- layout ----------
   let insetBottom = 0, W = 1, H = 1;
   function layout() {
-    W = container.clientWidth || 1; H = container.clientHeight || 1;
+    const cw = container.clientWidth, ch = container.clientHeight;
+    if (cw < 50 || ch < 50) return; // container not laid out yet; the ResizeObserver calls again
+    W = cw; H = ch;
     const aspect = W / H, narrow = aspect < 0.9;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, narrow ? 1.5 : 2));
     renderer.setSize(W, H, false);
     camera.fov = narrow ? 34 : 28;
     camera.aspect = aspect;
     const tanH = Math.tan((camera.fov * Math.PI) / 360);
-    const halfW = narrow ? 0.85 : 1.5, halfH = 0.78;
-    const usable = Math.max(120, H - insetBottom);
-    const dist = Math.max((halfH * H / usable) / tanH, halfW / (tanH * aspect));
-    camera.position.set(0, 0.95, dist);
-    camera.lookAt(0, 0.5, 0);
-    camera.setViewOffset(W, H, 0, insetBottom * 0.5, W, H);
-    camera.updateProjectionMatrix();
+    const topInset = narrow ? 56 : 72;
     const lx = narrow ? 0.66 : 1.25;
+    const usable = Math.max(H * 0.4, H - insetBottom - topInset);
+    const halfW = Math.max(fit.hw, lx + 0.3); // keep lever and coils in frame
+    let dist = Math.max((fit.hh * 1.22 * H / usable) / (2 * tanH), (halfW * 1.1) / (tanH * aspect));
+    dist = Math.min(6, Math.max(2.2, dist));
+    // shift the target down so the bot sits centred in the space above the dock
+    const upp = (2 * dist * tanH) / H; // world units per pixel at the target
+    const ty = fit.cy - ((insetBottom - topInset) * 0.5) * upp;
+    camera.clearViewOffset();
+    camera.position.set(0, ty + dist * 0.12, dist);
+    camera.lookAt(0, ty, 0);
+    camera.updateProjectionMatrix();
     lever.position.set(lx, 0, 0.35);
     coils[0].g.position.set(-lx, 0, 0.2);
     coils[1].g.position.set(narrow ? 0.4 : 0.7, 0, -0.65);
@@ -392,7 +441,7 @@ export async function createWorkshop(container, { onProgress } = {}) {
     resolveSeq?.(true); resolveSeq = null;
   }
   function resetFx() {
-    key.intensity = base.key; rim.intensity = base.rim; hemi.intensity = base.hemi; lamp.intensity = base.lamp; scene.environmentIntensity = base.env;
+    key.intensity = base.key; rim.intensity = base.rim; hemi.intensity = base.hemi; fill.intensity = base.fill; lamp.intensity = base.lamp; scene.environmentIntensity = base.env;
     renderer.toneMappingExposure = 1; boltMat.opacity = 0; flashSprite.material.opacity = 0;
     bolts.forEach((b) => { b.visible = false; });
     coils.forEach((c) => { c.orbMat.emissiveIntensity = 0.2; });
@@ -436,6 +485,7 @@ export async function createWorkshop(container, { onProgress } = {}) {
     key.intensity = base.key * (dim + flash * 2.5);
     rim.intensity = base.rim * (dim + flash * 2);
     hemi.intensity = base.hemi * (dim + flash);
+    fill.intensity = base.fill * dim;
     lamp.intensity = base.lamp * dim;
     scene.environmentIntensity = base.env * (dim + flash * 3);
     renderer.toneMappingExposure = 1 + flash * 0.6;
