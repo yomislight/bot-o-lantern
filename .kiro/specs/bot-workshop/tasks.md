@@ -7,7 +7,7 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 - [ ] 1. Steering `parts.md`: part/socket/material rules from design §2. `haiku` (R1)
 - [ ] 2. `.kiro/agents/blender-3d.json`. `haiku` (R12)
 - [ ] 3. Hooks `js-syntax.json`, `brand-scan.json`, `scripts/brand-scan.mjs`. `haiku` (R11, R12)
-- [ ] 4. Generate the pumpkin bot (image-to-3D), write `tools/asset-pipeline/split_bot.py`, split into six parts with sockets, export `bots.glb` (pumpkin only), log in PROVENANCE (dated). `sonnet` (R1)
+- [ ] 4. Generate the pumpkin bot (image-to-3D), write `tools/asset-pipeline/split_bot.py`, split into head (hat socket), body (legs included), arms only if separate islands, and held items, with sockets; export `bots.glb` (pumpkin only), log in PROVENANCE (dated). `sonnet` (R1)
 
 ## Phase 1: vertical slice, pumpkin parts (Dec 1)
 - [ ] 5. `bots.js`: recipe, `DEFAULT`, encode/decode, `traits(serial)` stub with pumpkin-only tables. `sonnet` (R5)
@@ -22,6 +22,15 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 - [ ] 14. `embed.html` + copy-snippet field. `sonnet` (R6, R4.4)
 - [ ] 15. Property tests `tests/props.test.mjs` (build-code round-trip, serial→traits determinism, i18n parity), `node --test` passes. `sonnet` (R12.2)
 
+## Phase 1a: emotion and speech (Dec 1–2, after the vertical slice, before companion and overlay)
+- [ ] E1. `emotion.js` pure state machine: 7 states, `setEmotion`, `tick(dt)` returning a reused pose object, transitions, 12 s return-to-idle. `sonnet` (R17.1, R17.4, R17.5)
+- [ ] E2. Procedural poses on `head`, `body`, `arm_L/R` nodes in `workshop.js`; eye-glow overlay on `tint_eye`; sprite pool of 12 with canvas icons (heart, candy, rain cloud, Zzz, smoke, bolt, `...`, `?`). `sonnet` (R17.2)
+- [ ] E3. Triggers: idle timer (25 s, then sleepy), night check per minute, click (happy, double click startled), legendary summon (celebrate). Reduced motion swaps poses for glow and icon only. `sonnet` (R17.3, R17.6)
+- [ ] E4. `speech.js` plus `i18n.js` keys `speech.encourage|comfort|remind|joke.1..12` in zh and en (original lines, no exclamation marks). Click shows a bubble with context pick, `esc()`, live region, `langchange` re-render. `sonnet` (R18.1, R18.2, R18.4)
+- [ ] E5. Optional `/api/persona` line set with 4 s timeout and local fallback. Stretch S1 covers the server side, so do this only after S1 starts. `sonnet` (R18.3)
+- [ ] E6. Property tests in `tests/props.test.mjs`: speech key parity and line counts (design 12b.7), emotion state machine returns to idle within 12 s from every state (design 12b.8, R17.7). `node --test` passes. `sonnet` (R12.4)
+- [ ] E7. Review the speech lines with the `dbs-ai-check` skill before commit. `haiku` (R18.2)
+
 ## Phase 1b: companions, overlay, check code (Dec 1–2, after the vertical slice)
 - [ ] 15a. `checkCode(recipe, serial)` in `bots.js` (SHA-256, base32, 6 chars, salt). Property tests: same input same code, any single trait change alters it. `sonnet` (R16.2–16.3)
 - [ ] 15b. `verify.html?s=&c=` and `?b=`: "Authentic" / "Not matching", never throws, live region. `sonnet` (R16.4–16.5)
@@ -35,7 +44,7 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 - [ ] 16. Generate ghost and bat bots, split, add to `bots.glb`, size < 4 MB, PROVENANCE entry. `sonnet` (R1)
 - [ ] 17. Cross-kind fit (neck/base scale), 3×3 head/body grid check. `sonnet` (R1.2)
 - [ ] 18. Held items (bucket + two more) and witch hat accessory. `sonnet` (R1.2)
-- [ ] 19. Ghost Vision, Teardown, lighting presets in the lab. `sonnet` (R2.5)
+- [ ] 19. Ghost Vision and lighting presets in the lab (Teardown dropped). `sonnet` (R2.5)
 
 ## Phase 3: rarity and legendary (Dec 3)
 - [ ] 20. Full trait tables, tiers, `traits(serial)` for all kinds. `sonnet` (R5.1–5.2)

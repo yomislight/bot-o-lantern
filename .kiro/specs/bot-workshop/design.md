@@ -14,7 +14,7 @@ index.html (landing) ─► build.html  lab: table → lever → claim
 Share view = `build.html#s=42` or `#c=<code>`, UI locked to the claim screen. BT-4 pages stay legacy. Extraction into `engine.js` only if under ~1 h; otherwise copy needed blocks.
 
 ## 2. Part library
-Pipeline: image-to-3D bot per kind → `tools/asset-pipeline/split_bot.py` (Blender) splits into `part_head`, `part_body`, `part_arm_L/R`, `part_leg_L/R`. Sockets are empties: `sock_head`, `sock_arm_L/R`, `sock_leg_L/R` on the body; `sock_hat`, `sock_eyes` on the head; `sock_hand` on each arm. Output `public/models/bots.glb` (Draco, < 4 MB total, node names `pumpkin_head`, `ghost_body`, …). Held items (candy bucket, wand, lantern, …) are small primitives in the same GLB with `userData.socket="sock_hand"`; `acc_hat` uses `sock_hat`. Each part has `userData.order`, `off` for teardown.
+Pipeline: image-to-3D bot per kind → `tools/asset-pipeline/split_bot.py` (Blender) splits into `part_head` (hat socket on it), `part_body` (legs included) and, only if the arms are separate islands, `part_arm_L/R`. Held items are separate small parts. Sockets are empties: `sock_head`, `sock_arm_L/R` (if separate) on the body; `sock_hat`, `sock_eyes` on the head; `sock_hand` on the body or arm. Output `public/models/bots.glb` (Draco, < 4 MB total, node names `pumpkin_head`, `ghost_body`, …). Held items (candy bucket, wand, lantern, …) are small primitives in the same GLB with `userData.socket="sock_hand"`; `acc_hat` uses `sock_hat`. Each part has `userData.order` for the head pop-up reveal (§3). No fine teardown offsets.
 Cross-kind swap: each body stores `neckScale` and each head `baseScale`; `assemble` fits head to `sock_head` by those values. No manual adjustment.
 Tint: `tint_main` and `tint_eye` materials. Main colour multiplies the base texture (kept near-white/grey in source). Eyes are separate emissive meshes where the split provides them, otherwise an emissive mask map.
 
@@ -25,7 +25,7 @@ Stitch animation (~0.5 s): the new part starts 0.25 m off its socket, scale 0.9,
 ## 4. Lab flow
 1. **Table**: lab bench mesh and a dim warm lamp frame the bot. Dock tabs: Head, Body, Item, Colour, Eyes, Face. Lever on the right of the bench, labelled "Power on".
 2. **Power on**: lever rotates (pointer drag or click or Enter). Sequence, 2.2 s: lights dim → coil glow → lightning (3 jagged line meshes, emissive, plus brief `key`/`rim` flash via stored base values) → eyes ramp on. Then eyes track the cursor (head yaw ≤ 35°, eyes follow ray to a plane at z = 2); touch uses slow idle look. Legendary: 4 s, gold/holo flash, finish shader enabled with a ring burst.
-3. **Claim**: bot walks forward (0.8 m) on a pedestal, camera dollies in, card overlay slides in: serial, name, tagline, tier badge, trait list, buttons (Avatar 512, Avatar 1024, Cover card, Copy link, Copy embed, Summon again, Edit).
+3. **Claim**: bot walks forward (0.8 m) on a pedestal, camera dollies in, then the head pops up and settles (≈ 1 s, scale and Y overshoot ≈ 6 %, ease-out; reduced motion snaps). Card overlay slides in: serial, name, tagline, tier badge, trait list, buttons (Avatar 512, Avatar 1024, Cover card, Copy link, Copy embed, Summon again, Edit).
 
 Fog and moon: kept only in the lab backdrop, pumpkin preset.
 
@@ -48,7 +48,7 @@ Build code: 3-bit version, field bits (2+2+4+1+3+3+2+2 = 19), 4-bit check → ba
 - Fallback if canvas export fails: open image in a new tab.
 
 ## 8. Effects and a11y
-Ghost Vision, Teardown, lighting presets carried from BT-4 (`xrayMat` twin, `e = ease((u·span − order)/1.4)`). Reduced motion per R8. Pause on `visibilitychange`. Picking by click on small proxy meshes only. Live region announces "Powering on", "Bot awake: name".
+Ghost Vision and lighting presets carried from BT-4 (`xrayMat` twin). Teardown is dropped. Reduced motion per R8. Pause on `visibilitychange`. Picking by click on small proxy meshes only. Live region announces "Powering on", "Bot awake: name".
 
 ## 9. Legendary shaders
 `onBeforeCompile` patches on the tint material, uniform `uTime`: golden = metalness 1, warm env, slow sparkle noise; holographic = view-angle hue shift with fresnel; glow = emissive mask from luminance plus dim base. All guarded by `finish` so common bots pay nothing.
@@ -111,3 +111,43 @@ The cover card also prints the check code from §16.
 
 ## 12a. Added properties
 6. `checkCode` is deterministic, and any single trait change alters it (§16).
+
+## 17. Emotion system (`emotion.js`, shared)
+- **Module**: pure state machine, no DOM or three.js imports, so tests run in node. API: `setEmotion(name)`, `tick(dt)` returns `{headRot, headY, bodyScaleY, bodyY, armSwing, eyeGlow, eyeOpen, hop, spin, particles[]}`. Each surface applies the pose to its own nodes via `userData.order`-free lookups (`head`, `body`, `arm_L`, `arm_R`, `tint_eye`).
+- **States and poses** (all amplitudes are small; the bot must still read as the same bot):
+  - `idle`: breathe (Y scale 1 ± 0.01, 3 s), blink every 3–5 s (eye Y 0.1 for 120 ms), eyes follow cursor.
+  - `thinking`: head roll 0.12 rad, slow sway 0.5 Hz, `...` and `?` sprites above head.
+  - `happy`: hop (Y 0.08 m, 0.6 s, three bounces), nod (head X ±0.1 rad), eye glow ×1.3, heart or candy sprites.
+  - `sad`: head X −0.3 rad, body Y scale 0.92, eye glow ×0.5, small rain cloud sprite over head.
+  - `sleepy`: head X −0.2 rad, eyes open 0.15, `Zzz` sprite drifting up.
+  - `startled`: jump 0.15 m in 0.2 s, shake (head Z ±0.08 rad, 8 Hz, 0.4 s), eye flash ×2 for 0.15 s.
+  - `celebrate`: spin root Y 2π in 1.2 s, purple smoke sprites, a small lightning line mesh, eye glow ×1.5.
+- **Transitions**: a new state cross-fades pose over 0.25 s. A timer `stateT` counts up; every transient state returns to `idle` at its duration or at 12 s, whichever is first (R17.5 and the property test).
+- **Eye-glow overlay**: `tint_eye` emissive base × `eyeGlow`. Particles are `THREE.Sprite` pools (max 12 live) with `CanvasTexture` icons drawn once (heart, candy, drop, Z, smoke puff, bolt, question mark, ellipsis). No `Points` shader work.
+- **Triggers** (`emotion.js` exposes `onEvent(evt)`):
+  - idle timer: after 25 s with no input, `sleepy`; after 60 s more, `sleepy` stays until input.
+  - night: entering 20:00 (checked once per minute) sets `sleepy` if idle.
+  - click: `happy` (or `startled` on a double click).
+  - pomodoro (companion only): work start `thinking`, break start `celebrate`, session end `happy`.
+  - legendary summon: `celebrate` (longer, R3.3).
+  - mic spikes (overlay only): `level > 0.6` for 150 ms gives `startled` at most once per 4 s.
+- **Reduced motion**: `tick` returns the same pose fields with `headRot`, `hop`, `spin`, `bodyScaleY` set to 0, `particles` empty. Only `eyeGlow` and the icon sprite (static, shown for 1.5 s) change.
+- **Cost**: at most one emotion active, one `tick` per frame, sprite pool fixed at 12. No allocation in `tick` (reuse one result object).
+
+## 18. Speech bubbles (`speech.js` + `i18n.js`)
+- **Click**: the bot's click handler calls `speech.say(context)`. Context is `{ kind (pumpkin/ghost/bat), emotion, hour, lastAction }`. `speech.pick` chooses a category from the emotion and context (sad or sleepy → `comfort`; idle long → `remind`; night or after 60 min of companion use → `remind` water/stretch/rest; otherwise `encourage` or `joke`, random with a seeded RNG per click).
+- **Line library**: `i18n.js` keys `speech.<category>.<n>` for `encourage`, `comfort`, `remind`, `joke`, n = 1..12 minimum, in both `zh` and `en`. Lines are original, short, no exclamation marks, no brand names, no crypto words. Each line may use `{kind}` but no other substitution, so escaping is simple.
+- **Bubble**: a DOM element positioned over the canvas from the head's projected position, auto-hidden after 4 s, rendered with `esc()` text, `role="status"` live region.
+- **AI lines (S1)**: `/api/persona` may return up to 5 extra lines per bot persona. Client calls it at most once per session, 4 s timeout. On any failure, use the local library only. No error message.
+- **Language**: a `langchange` listener re-renders the open bubble text.
+
+## 12b. Added properties for §17 and §18
+7. Speech key parity: for each category, `speech.<cat>.1..12` exist in `STR.zh` and `STR.en`, and each category has at least 12 lines per language.
+8. Emotion state machine: for each state, from any starting point and with no input, `idle` is reached within 12 s of simulated `tick(dt)` time (dt = 1/30). Test runs in `tests/props.test.mjs`.
+
+## 13b. Risks added
+| Risk | Mitigation |
+|---|---|
+| Emotion poses look broken on split parts | Keep amplitudes small; check each kind in the 3×3 grid |
+| Particle cost on phones | Fixed pool of 12 sprites, no per-frame allocation |
+| Speech lines feel generic or AI-ish | Write original lines per kind, keep lines short, review with the dbs-ai-check skill |

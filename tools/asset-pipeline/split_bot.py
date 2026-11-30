@@ -1,9 +1,12 @@
-# Image-to-3D single-mesh bot -> web-ready swappable parts (head/body/arms/legs) + sockets.
+# Image-to-3D single-mesh bot -> web-ready swappable parts (head / body / arms / held) + sockets.
 # Usage: Blender --background --python split_bot.py -- <in.glb> <out.glb> <preview_prefix> <pumpkin|ghost|bat>
 # Coordinates: Blender z up, -y front. extras off/spin are in three.js coords (x right, y up, z front).
 # Sides: "R" = the character's own right = -x (viewer's left when facing the camera), "L" = +x.
+# Parts: head = everything above the neck; body = largest island below the neck (torso + legs, NOT split);
+#   arm_R / arm_L = remaining islands below the neck (side by x sign); held = small island at hand height (socket by x sign).
+#   Feet-zone islands (centroid z < 0.18 or bbox z < 0.05) merge into body. Tiny noise islands merge into the nearest part.
 # Env overrides (only if auto-detection prints something wrong): FLIP=1 (rotate 180 about z),
-#   NECK_RANGE="0.30,0.75", HIP_RANGE="0.05,0.35", TORSO_R=0.15 (metres, height-1.0 units).
+#   NECK_RANGE="0.30,0.75", ISLAND_MIN=0.015.
 import bpy, bmesh, sys, os, math
 import numpy as np
 from mathutils import Vector, Matrix
@@ -49,7 +52,7 @@ print('IMPORT faces', len(me.polygons), 'verts', nv, 'bbox x', co[:, 0].min().ro
       'y', co[:, 1].min().round(3), co[:, 1].max().round(3))
 mat = me.materials[0] if me.materials else None
 
-# ---------- 2. find neck line, hip line, torso radius ----------
+# ---------- 2. find neck line ----------
 
 
 def slab(z0, z1):
@@ -69,21 +72,7 @@ neck_z = float(zs[int(np.argmin(smooth(np.array(rad))))])
 p = slab(neck_z - 0.01, neck_z + 0.01)
 neck_c = Vector((float(np.median(p[:, 0])), float(np.median(p[:, 1])), neck_z))
 print('NECK z', round(neck_z, 3), 'radius profile', [(round(float(z), 2), round(float(r), 3)) for z, r in zip(zs[::3], rad[::3])])
-
-hip_z, h0, h1 = None, *rng('HIP_RANGE', (0.05, 0.35))
-run = 0
-for z in np.arange(h1, h0, -0.01):  # walk down; hip = first height where the centre line is empty (legs apart)
-    p = slab(z - 0.005, z + 0.005)
-    run = run + 1 if (len(p) >= 20 and np.mean(np.abs(p[:, 0]) < 0.03) < 0.02) else 0
-    if run >= 2:
-        hip_z = float(z + 0.02); break
-if hip_z is None:
-    hip_z = 0.5 * (h0 + h1)
-    print('WARN hip not found, fallback', hip_z)
-hip_z = min(hip_z, neck_z - 0.05)
-p = slab(hip_z + 0.3 * (neck_z - hip_z), hip_z + 0.7 * (neck_z - hip_z))
-TORSO_R = rng('TORSO_R', (float(np.percentile(np.abs(p[:, 0]), 70)) * 1.05,))[0] if len(p) else 0.15
-print('HIP z', round(hip_z, 3), 'TORSO_R', round(TORSO_R, 3))
+print('DETECTED neck_z=%.3f' % neck_z)
 
 # ---------- 3. label every face ----------
 nf = len(me.polygons)
@@ -93,16 +82,15 @@ lt = np.empty(nf, int); me.polygons.foreach_get('loop_total', lt)
 li = np.empty(len(me.loops), int); me.loops.foreach_get('vertex_index', li)
 _, canon = np.unique(np.round(co * 1e5).astype(np.int64), axis=0, return_inverse=True)  # welds UV-seam duplicates
 canon = canon.ravel()[li]
-HEAD, BODY, ARM_R, ARM_L, LEG_R, LEG_L = range(6)
+HEAD, BODY, ARM_R, ARM_L, HELD = range(5)
 z, x = pc[:, 2], pc[:, 0]
 lab = np.full(nf, BODY)
-lab[z >= neck_z] = HEAD
-arm = (z < neck_z) & (z >= hip_z) & (np.abs(x) > TORSO_R)
-lab[arm] = np.where(x[arm] < 0, ARM_R, ARM_L)
+lab[z >= neck_z] = HEAD  # head: everything above the neck, hat and stem included
 
 
 def components(ids):
     par = {}
+
     def find(v):
         while par.setdefault(v, v) != v:
             par[v] = par[par[v]]; v = par[v]
@@ -119,21 +107,61 @@ def components(ids):
     return list(out.values())
 
 
-low = np.where(z < hip_z)[0]
-for comp in components(low):  # big connected pieces below the hip = legs; small ones (e.g. held bucket) = nearest arm
-    comp = np.array(comp)
-    if len(comp) >= 0.25 * len(low):
-        lab[comp] = np.where(x[comp] < 0, LEG_R, LEG_L)
+rest = np.where(z < neck_z)[0]
+comps = sorted((np.array(c) for c in components(rest)), key=len, reverse=True)
+print('ISLANDS below neck', [len(c) for c in comps[:8]])
+thr = rng('ISLAND_MIN', (0.015,))[0] * nf
+lab[comps[0]] = BODY  # largest island: torso + legs + any attached arm geometry
+# Island rules (first match wins), evaluated per island below the neck:
+#   1. centroid z < 0.18 (feet zone) or bbox min z < 0.05  -> body
+#   2. max bbox dimension < 0.12 and centroid z in [0.15, 0.40] (hand height) -> held, socket by x sign
+#   3. everything else -> arm, side by x sign (x < 0 = R, x >= 0 = L)
+# Islands under ISLAND_MIN faces are noise and merge into the nearest label by centroid distance.
+noise = []
+held_x = []
+for c in comps[1:]:
+    cz, cx = float(pc[c, 2].mean()), float(pc[c, 0].mean())
+    lo_, hi_ = pc[c].min(0), pc[c].max(0)
+    maxdim = float((hi_ - lo_).max())
+    if len(c) <= thr:
+        kind = 'noise'; noise.append(c)
+    elif cz < 0.18 or lo_[2] < 0.05:
+        kind = 'body'; lab[c] = BODY
+    elif maxdim < 0.12 and 0.15 <= cz <= 0.40:
+        kind = 'held'; lab[c] = HELD; held_x.append((len(c), cx))
     else:
-        lab[comp] = ARM_R if x[comp].mean() < 0 else ARM_L
-NAMES = ['head', 'body', 'arm_R', 'arm_L', 'leg_R', 'leg_L']
-cnt = {NAMES[i]: int((lab == i).sum()) for i in range(6)}
+        kind = 'arm_R' if cx < 0 else 'arm_L'; lab[c] = ARM_R if cx < 0 else ARM_L
+    print('ISLAND faces %d cz %.3f zmin %.3f maxdim %.3f x %.3f -> %s' % (len(c), cz, lo_[2], maxdim, cx, kind))
+cents = {l: pc[lab == l].mean(0) for l in (BODY, ARM_R, ARM_L, HELD) if (lab == l).any()}
+for c in noise:  # merge noise islands into the nearest label by centroid distance
+    cc = pc[c].mean(0)
+    lab[c] = min(cents, key=lambda l: float(np.linalg.norm(cents[l] - cc)))
+held_socket = None
+if held_x:  # held part takes the hand socket on the side of its largest island
+    held_socket = 'socket_hand_R' if max(held_x)[1] < 0 else 'socket_hand_L'
+    print('HELD socket', held_socket)
+NAMES = ['head', 'body', 'arm_R', 'arm_L', 'held']
+cnt = {NAMES[i]: int((lab == i).sum()) for i in range(5)}
 print('SPLIT faces', cnt)
-if min(cnt.values()) == 0:
-    print('WARN empty part; check NECK_RANGE/HIP_RANGE/TORSO_R/FLIP')
+if cnt['head'] == 0 or cnt['body'] == 0:
+    print('WARN empty head/body; check NECK_RANGE/FLIP')
 
-# ---------- 4. extract parts, weld, fill cut holes, decimate ----------
+# ---------- 4. extract parts, weld, fill the neck cut only, decimate ----------
 sc_ = sc.collection
+
+
+def lin(h):
+    return h / 12.92 if h <= 0.04045 else ((h + 0.055) / 1.055) ** 2.4
+
+
+cap_c = [lin(int('1a1024'[i:i + 2], 16) / 255) for i in (0, 2, 4)] + [1.0]  # #1a1024
+cap_mat = bpy.data.materials.new('neck_cap'); cap_mat.use_nodes = True
+pb = cap_mat.node_tree.nodes.get('Principled BSDF')
+if pb:
+    pb.inputs['Base Color'].default_value = cap_c; pb.inputs['Roughness'].default_value = 0.8
+cap_mat.diffuse_color = cap_c
+cap_mat.use_backface_culling = False
+base_mat = mat if mat else bpy.data.materials.new('base')
 part_obj, part_verts = {}, {}
 total = sum(cnt.values())
 for i, nm in enumerate(NAMES):
@@ -144,28 +172,26 @@ for i, nm in enumerate(NAMES):
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)  # UVs stay per-loop, so seams survive
     try:
-        be = [e for e in bm.edges if e.is_boundary]
-        if be:
-            r = bmesh.ops.holes_fill(bm, edges=be, sides=0)
-            new = set(bmesh.ops.triangulate(bm, faces=r['faces'])['faces']) | set(r['faces'])
-            uvl = bm.loops.layers.uv.active
-            if uvl:  # give cap faces the average UV of the surrounding texels so they are not black
+        if nm in ('head', 'body'):  # fill only boundary edges on the neck cut; every other open edge stays open
+            be = [e for e in bm.edges if e.is_boundary and all(abs(v.co.z - neck_z) < 0.04 for v in e.verts)]
+            if be:
+                r = bmesh.ops.holes_fill(bm, edges=be, sides=0)
+                new = set(bmesh.ops.triangulate(bm, faces=r['faces'])['faces']) | set(r['faces'])
                 for f in new:
-                    if not f.is_valid: continue
-                    for l in f.loops:
-                        o = [l2[uvl].uv.copy() for l2 in l.vert.link_loops if l2.face not in new]
-                        if o: l[uvl].uv = sum(o, Vector((0, 0))) / len(o)
+                    if f.is_valid: f.material_index = 1  # dark cap material
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     except Exception as ex:
-        print('WARN hole fill failed for', nm, ex)
+        print('WARN neck fill failed for', nm, ex)
     bmesh.ops.triangulate(bm, faces=list(bm.faces))
     m = bpy.data.meshes.new('part_' + nm)
     bm.to_mesh(m); bm.free()
-    if mat: m.materials.append(mat)
+    m.validate(clean_customdata=False)
+    m.materials.append(base_mat); m.materials.append(cap_mat)
     v = np.empty(len(m.vertices) * 3); m.vertices.foreach_get('co', v); v = v.reshape(-1, 3)
     part_verts[nm] = v
-    # origin: head at the neck socket, legs at the hip (top centre), others at bbox centre
+    # origin: head at the neck socket, others at bbox centre
     mn, mx = v.min(0), v.max(0); c = (mn + mx) / 2
-    org = neck_c if nm == 'head' else Vector((c[0], c[1], mx[2])) if nm.startswith('leg') else Vector(c)
+    org = neck_c if nm == 'head' else Vector(c)
     m.transform(Matrix.Translation(-org))
     o = bpy.data.objects.new('part_' + nm, m); sc_.objects.link(o); o.location = org
     d = o.modifiers.new('dec', 'DECIMATE'); d.decimate_type = 'COLLAPSE'; d.use_collapse_triangulate = True
@@ -176,8 +202,14 @@ dg = bpy.context.evaluated_depsgraph_get()
 for nm, o in part_obj.items():
     new = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
     o.modifiers.clear(); old = o.data; o.data = new; bpy.data.meshes.remove(old)
+    bm = bmesh.new(); bm.from_mesh(new)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    bm.to_mesh(new); bm.free()
+    new.validate(clean_customdata=False)
+    new.name = 'part_' + nm; o.name = 'part_' + nm  # exact names, no .001
     for f in new.polygons: f.use_smooth = True
 bpy.data.objects.remove(src)
+for m_ in [m_ for m_ in bpy.data.meshes if m_.users == 0]: bpy.data.meshes.remove(m_)
 for img in bpy.data.images:
     if img.size[0] > TEX or img.size[1] > TEX:
         img.scale(TEX, TEX)
@@ -193,14 +225,19 @@ def empty(name, pos, parent):
     return e
 
 
+bv = part_verts['body']
+
+
 def hand_pos(nm):
     v = part_verts.get(nm)
-    if v is None: return Vector((0.3 if nm.endswith('L') else -0.3, 0, 0.2))
-    low_ = v[v[:, 2] < v[:, 2].min() + 0.15 * (v[:, 2].max() - v[:, 2].min())]
+    if v is None:  # no arm island: estimate from the body bbox
+        sx = 1 if nm.endswith('L') else -1
+        return Vector((sx * float(np.percentile(np.abs(bv[:, 0]), 98)), float(bv[:, 1].mean()),
+                       float(bv[:, 2].min() + 0.45 * (bv[:, 2].max() - bv[:, 2].min()))))
+    low_ = v[v[:, 2] < v[:, 2].min() + 0.15 * (v[:, 2].max() - v[:, 2].min())]  # arm island end
     return Vector(low_.mean(0))
 
 
-bv = part_verts['body']
 sock_head = empty('socket_head', neck_c, body)
 empty('socket_hand_R', hand_pos('arm_R'), body)
 empty('socket_hand_L', hand_pos('arm_L'), body)
@@ -208,16 +245,17 @@ empty('socket_back', (float(bv[:, 0].mean()), float(np.percentile(bv[:, 1], 99))
 if 'head' in part_obj:
     part_obj['head'].parent = sock_head
     part_obj['head'].location = Vector((0, 0, 0))  # head origin == socket, so swapped heads need no offset
-# arms and legs stay flat under the scene root, as in split_trellis (teardown moves each node)
+# arms and held stay flat under the scene root (teardown moves each node)
 
 # ---------- 6. extras (off/spin in three.js coords) ----------
 S = {'head': ('head', 0, (0, 0.35, 0), (0, 0.8, 0)), 'body': ('body', 2, (0, 0.02, 0), (0, 0, 0)),
      'arm_R': ('arm', 1, (-0.35, 0.05, 0), (0, 0, -0.6)), 'arm_L': ('arm', 1.5, (0.35, 0.05, 0), (0, 0, 0.6)),
-     'leg_R': ('leg', 3, (-0.15, -0.05, 0), (0, 0, -0.3)), 'leg_L': ('leg', 3.5, (0.15, -0.05, 0), (0, 0, 0.3))}
+     'held': ('held', 1.2, (0, 0, 0.4), (0, 0, 0))}  # exploded: head up, arms out, held forward
 for nm, o in part_obj.items():
     slot, order, off, spin = S[nm]
     o['kind'] = KIND; o['slot'] = slot; o['order'] = float(order)
     o['off'] = [float(q) for q in off]; o['spin'] = [float(q) for q in spin]
+    if nm == 'held' and held_socket: o['socket'] = held_socket
 
 # ---------- 7. export ----------
 

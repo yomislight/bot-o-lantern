@@ -8,7 +8,7 @@ Glossary: **Part** = named GLB node. **Socket** = empty where a part attaches. *
 Users: people who publish AI bots (bot marketplaces, chat-app bots, support bots), indie devs, small brands and streamers who need a distinctive mascot but cannot do 3D.
 
 ## R1 Part library
-1. Source art SHALL be image-to-3D bots (pumpkin, ghost, bat), split by `tools/asset-pipeline/split_bot.py` into `part_head`, `part_body`, `part_arm_L`, `part_arm_R`, `part_leg_L`, `part_leg_R`, each with sockets (head, arms, legs, `sock_hat`, `sock_hand`, `sock_eyes`).
+1. Source art SHALL be image-to-3D bots (pumpkin, ghost, bat), split by `tools/asset-pipeline/split_bot.py` into `part_head` (with hat socket), `part_body` (with legs), `part_arm_L` and `part_arm_R` only if the arms are separate islands, and held items. Sockets: `sock_head`, `sock_hat`, `sock_eyes`, `sock_hand`, plus arm sockets where arms are separate.
 2. Heads, bodies and held items SHALL be swappable across kinds. The witch hat SHALL be an optional accessory.
 3. Main colour and eye-glow colour SHALL be recoloured in the browser (named tintable materials).
 4. Legendary finishes SHALL be shader variants: golden (pumpkin), holographic (ghost), glow-in-the-dark (bat).
@@ -20,7 +20,7 @@ Users: people who publish AI bots (bot marketplaces, chat-app bots, support bots
 2. WHEN the user picks a head, body, held item, main colour, eye colour or expression, THE SYSTEM SHALL update the preview within 200 ms, attaching the part with a stitch animation.
 3. THE SYSTEM SHALL attach any head, body or item through sockets without manual adjustment.
 4. THE SYSTEM SHALL offer at least 6 main colours, 6 eye colours and 4 expressions from the Pumpkin Night family.
-5. Ghost Vision (x-ray), Teardown and lighting presets SHALL remain available.
+5. Ghost Vision (x-ray) and lighting presets SHALL remain available. Teardown is dropped.
 6. Controls SHALL be reachable by touch and keyboard at 375 px width.
 
 ## R3 Power on = Generate (step 2)
@@ -36,6 +36,7 @@ Users: people who publish AI bots (bot marketplaces, chat-app bots, support bots
 4. THE SYSTEM SHALL offer a share link (`#s=<serial>` or `#c=<build code>`) and a one-line embed snippet (`<iframe>` of `embed.html`, which shows the live 3D bot).
 5. IF a link or code is malformed or out of range, THEN THE SYSTEM SHALL use the default recipe and SHALL NOT throw.
 6. THE share view SHALL show the bot with its card and a "Make your own" CTA, and set page title and description from the bot name.
+7. WHEN the bot steps out on the claim screen, its head SHALL pop up and settle (about 1 s, one small overshoot). Reduced motion: snap to the end state.
 
 ## R5 Traits, serial and rarity
 1. FOR ALL serials 0..9999, `traits(serial)` SHALL be deterministic (seeded PRNG, no `Math.random`).
@@ -53,7 +54,7 @@ Users: people who publish AI bots (bot marketplaces, chat-app bots, support bots
 2. Dynamic copy SHALL re-render on `langchange`.
 
 ## R8 Accessibility and motion
-1. WHEN `prefers-reduced-motion: reduce` is set, THE SYSTEM SHALL skip lightning flash, stitch tween, idle sway, fog drift and teardown tween (jump to end state). The lever SHALL still work.
+1. WHEN `prefers-reduced-motion: reduce` is set, THE SYSTEM SHALL skip lightning flash, stitch tween, idle sway, fog drift, head pop-up tween and emotion body motion (jump to end state). Emotions SHALL still change, shown only as glow, colour and icon changes (R17.6). The lever SHALL still work.
 2. Canvas stage SHALL have `aria-label`; state changes SHALL use a live region; all controls SHALL show a focus ring.
 
 ## R9 Performance
@@ -73,6 +74,7 @@ Users: people who publish AI bots (bot marketplaces, chat-app bots, support bots
 1. README SHALL document spec, steering, hooks (JS syntax on save, brand scan), Blender MCP, `blender-3d` agent, property tests.
 2. Property tests SHALL cover: serial to traits determinism, rarity distribution within tolerance, build-code round-trip, i18n key parity.
 3. Carry over: Ghost Vision, lighting presets, reduced motion, i18n zh/en. BT-4 story page MAY stay as a legacy page at no extra cost.
+4. Property tests SHALL also cover: speech line key parity (R18.2) and the emotion state machine returning to idle (R17.7).
 
 ## R13 Cleanup
 `window.__bot` SHALL be removed; `market.js` SHALL be deleted.
@@ -97,6 +99,21 @@ Users: people who publish AI bots (bot marketplaces, chat-app bots, support bots
 3. FOR ALL valid recipes, the same input SHALL give the same code, and a change to any single trait field SHALL change the code (property test).
 4. `verify.html?s=<serial>&c=<code>` SHALL show "Authentic" when the recomputed code matches and "Not matching" otherwise. `verify.html?b=<build code>` SHALL accept a build code in place of `s`. Malformed input SHALL show "Not matching" and SHALL NOT throw.
 5. THE check code SHALL NOT be described as proof of ownership or origin. It catches typos and edited copies; the salt is public, so anyone who can run the page can make a valid code.
+
+## R17 Emotion system (shared by builder preview, companion, overlay, embed)
+1. THE system SHALL have these states: `idle` (breathe, blink, eyes follow cursor), `thinking` (head tilt, slow sway, `...` and `?` above head), `happy` (hop, nod, brighter eyes, hearts or candy particles), `sad` (head down, body shrinks, dim eyes, small rain cloud), `sleepy` (head droops, `Zzz`), `startled` (jump and shake, eye flash), `celebrate` (spin, purple smoke, small lightning).
+2. Motion SHALL be procedural on the head, body and arm nodes, plus an eye-glow overlay and sprite particles. No rigging, no new runtime dependency.
+3. Triggers: idle timer, local night (20:00–05:59), click, pomodoro events (companion), legendary summon, mic spikes (overlay only, R15.4).
+4. THE emotion module SHALL be one pure state machine with `setEmotion(name)` and `tick(dt)`, used by all four surfaces.
+5. Emotions SHALL be transient unless the trigger is a continuing state (`sleepy` from idle timer, `sad` while a pomodoro break is pending). Any state SHALL return to `idle` within 12 s without input.
+6. WHEN reduced motion is set, body and head motion SHALL be replaced by glow, colour and icon changes. Particles are off.
+7. Property test: from every state, with no input, the machine reaches `idle` within 12 s of simulated time.
+
+## R18 Speech bubbles
+1. WHEN the user clicks the bot, THE SYSTEM SHALL show a speech bubble with one line matching the bot's personality and current context (time of day, emotion, recent action).
+2. Categories: `encourage`, `comfort`, `remind` (water, stretch, rest), `joke` (Halloween). Each category SHALL have at least 12 original lines in zh and in en, stored in `i18n.js`. Keys SHALL exist in both languages.
+3. OPTIONAL: Workers AI generates extra lines from the bot persona (S1). Output is length-capped and plain. On timeout or error, the local library is used. No error is shown.
+4. Bubble text SHALL re-render on `langchange`, and the bubble SHALL be announced via the live region.
 
 ## Stretch (in this order)
 - S1 Persona prompt: Workers AI turns the bot's purpose (enum or short validated text, length-capped, plain output) into name, personality and a system-prompt snippet; 4 s timeout, local fallback, no error shown.
