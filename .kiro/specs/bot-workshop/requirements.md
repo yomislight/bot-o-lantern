@@ -10,16 +10,16 @@ Users: people who publish AI bots (bot marketplaces, chat-app bots, support bots
 ## R1 Part library
 1. Source art SHALL be image-to-3D bots (pumpkin, ghost, bat), split by `tools/asset-pipeline/split_bot.py` into `part_head` (with hat socket), `part_body` (with legs), `part_arm_L` and `part_arm_R` only if the arms are separate islands, and held items. Sockets: `sock_head`, `sock_hat`, `sock_eyes`, `sock_hand`, plus arm sockets where arms are separate.
 2. Heads, bodies and held items SHALL be swappable across kinds. The witch hat SHALL be an optional accessory.
-3. Main colour and eye-glow colour SHALL be recoloured in the browser (named tintable materials).
+3. Eye-glow colour SHALL be recoloured in the browser (named tintable material). The characters' main colour SHALL NOT be recoloured: every character keeps its original texture, so there is no palette tint (2026-12-01, see R19.5).
 4. Legendary finishes SHALL be shader variants: golden (pumpkin), holographic (ghost), glow-in-the-dark (bat).
 5. Parts SHALL ship in `public/models/` GLBs totalling under 4 MB (Draco, one shared texture atlas per kind allowed).
 6. All characters SHALL be original. Style: chunky clay/vinyl toy, big head, stubby limbs, big eyes, soft matte.
 
 ## R2 Assembly table (step 1)
 1. WHEN the page loads, THE SYSTEM SHALL show a lab table with a default bot.
-2. WHEN the user picks a head, body, held item, main colour, eye colour or expression, THE SYSTEM SHALL update the preview within 200 ms, attaching the part with a stitch animation.
-3. THE SYSTEM SHALL attach any head, body or item through sockets without manual adjustment.
-4. THE SYSTEM SHALL offer at least 6 main colours, 6 eye colours and 4 expressions from the Pumpkin Night family.
+2. WHEN the user picks a costume, a wardrobe item, an eye colour, a finish or an expression, THE SYSTEM SHALL update the preview within 200 ms, attaching a newly worn item with a stitch animation (R19).
+3. THE SYSTEM SHALL attach any wardrobe item through the character's own anchors without manual adjustment.
+4. THE SYSTEM SHALL offer three costumes per character, a wardrobe slot list per character as defined in R19.2, at least 6 eye glow colours and 4 expressions from the Pumpkin Night family.
 5. Ghost Vision (x-ray) and lighting presets SHALL remain available. Teardown is dropped.
 6. Controls SHALL be reachable by touch and keyboard at 375 px width.
 
@@ -114,6 +114,22 @@ Users: people who publish AI bots (bot marketplaces, chat-app bots, support bots
 2. Categories: `encourage`, `comfort`, `remind` (water, stretch, rest), `joke` (Halloween). Each category SHALL have at least 12 original lines in zh and in en, stored in `i18n.js`. Keys SHALL exist in both languages.
 3. OPTIONAL: Workers AI generates extra lines from the bot persona (S1). Output is length-capped and plain. On timeout or error, the local library is used. No error is shown.
 4. Bubble text SHALL re-render on `langchange`, and the bubble SHALL be announced via the live region.
+
+## R19 Wardrobe (2026-12-01, replaces the palette)
+Glossary: **Slot** = one of head, face, neck, hand, back. **Item** = a prop worn in a slot. **Wardrobe** = the per-kind list of items for each slot. **Costume** = a named, fixed set of items for one kind.
+1. THE recipe SHALL be `{kind, eye, finish, head, face, neck, hand, back, mood}` (build code version 3, six characters). THE recipe SHALL NOT contain a colour or palette field.
+2. EACH kind SHALL have its own wardrobe, themed to the character. Index 0 of every slot list is `none`. A slot whose list is only `none` SHALL be hidden in the UI. Catalogue: pumpkin head (crow, star charm), face (monocle), neck (neckerchief, bow tie), hand (broom, wand, cane), back (cape); ghost head (nightcap, halo, party hat, bow, witch hat), neck (scarf, bell collar, bow tie), hand (candle, balloon), back (angel wings), no face items; bat head (top hat, goggles), face (sunglasses), neck (vampire collar, flight scarf, bow tie), hand (tomato juice, flashlight, ice cream), no back items.
+3. EACH kind SHALL have three named costumes (pumpkin: Scarecrow, Pumpkin Wizard, Pumpkin Gentleman; ghost: Pajama Ghost, Little Angel, Party Ghost; bat: Vampire Count, Night Pilot, Shy of the Sun). WHEN the user picks a costume, THE SYSTEM SHALL wear exactly that costume's items, set every other slot to `none`, and keep kind, eye, finish and mood. WHEN the worn items equal a costume exactly, THE SYSTEM SHALL show that costume as selected, and otherwise show "Mix your own".
+4. WHEN the user picks an item in one slot, THE SYSTEM SHALL change only that slot. Picking `none` SHALL take the item off. Keyboard cycling of a slot SHALL stay inside the kind's own list.
+5. THE SYSTEM SHALL NOT recolour or tint any character. Every character keeps its original texture. Items are procedural three.js clay-style props, except the witch hat (`public/models/acc/hat_witch.glb`). Eye glow and finish stay shader uniforms.
+6. Props baked into the base meshes (pumpkin: witch hat and candy bucket in the right hand; ghost: lantern in the right hand; bat: wings and big ears) SHALL stay. Wardrobe slots SHALL work around them: the pumpkin's head slot decorates its baked hat and is labelled "Hat charm", the bat has no back slot, and the `hand` slot is the character's LEFT hand on all three kinds.
+7. Items SHALL move with their part: head and face items with `part_head`, neck, hand and back items with `part_body`. WHEN the user dissects the bot, THE SYSTEM SHALL carry each item with its part and SHALL list each worn item in the dissect notes.
+8. THE claim screen and cover card SHALL list the worn items by slot and, when the outfit is exactly a costume, its name. A serial SHALL roll its outfit deterministically: half of all serials get a whole costume, the rest a free mix of slots. Tier: legendary stays gold or holo finish; rare means a score of three or more, counting each worn item, the glow-in-the-dark finish and the brightest eye level (design §19.4).
+9. THE wardrobe tabs (costume, hat, face, neck, hand, back) and every item chip SHALL be reachable by keyboard and by touch at 375 px width, with a visible focus ring. Tabs for hidden slots SHALL NOT be shown.
+10. WHEN reduced motion is set, newly worn items SHALL snap into place without the stitch animation (R8.1).
+11. ALL wardrobe copy (slot labels, item names, costume names, tab labels) SHALL exist in zh and en with identical key sets (R7), contain no exclamation marks and no third-party brand names.
+12. Old build codes (versions 1 and 2) and old check codes SHALL stop working on purpose; THE SYSTEM SHALL open the default bot for them (R4.5).
+13. Property tests SHALL cover: for every kind and costume, `applyCostume` gives a valid recipe and `costumeOf(applyCostume(r, c)) === c`, and every costume item exists in the kind's wardrobe (design property 9); every wardrobe item, costume and visible slot has zh and en copy (design property 10).
 
 ## Stretch (in this order)
 - S1 Persona prompt: Workers AI turns the bot's purpose (enum or short validated text, length-capped, plain output) into name, personality and a system-prompt snippet; 4 s timeout, local fallback, no error shown.

@@ -1,11 +1,11 @@
 // Bot-o-Lantern: pure data and logic. No DOM, no three.js, no Math.random, so node tests can import it.
-// One whole character per bot. recipe = { kind, palette, eye, finish, accessory, mood }
-//   kind       0 pumpkin, 1 ghost, 2 bat
-//   palette    0..5, index into PALETTES[kind] (0 keeps the original texture)
-//   eye        0..17 = glow colour (0..5) * 3 + intensity level (0..2)
-//   finish     0 jelly gloss, 1 vinyl matte, 2 glow in the dark, 3 gold, 4 holo (3 and 4 are legendary)
-//   accessory  0 none, 1..3 = the kind's own props (ACCESSORIES)
-//   mood       0 idle, 1 happy, 2 thinking, 3 sleepy, 4 startled
+// One whole character per bot, dressed from a per-kind wardrobe. No recolouring: every kind keeps its original texture.
+// recipe = { kind, eye, finish, head, face, neck, hand, back, mood }
+//   kind    0 pumpkin, 1 ghost, 2 bat
+//   eye     0..17 = glow colour (0..5) * 3 + intensity level (0..2)
+//   finish  0 jelly gloss, 1 vinyl matte, 2 glow in the dark, 3 gold, 4 holo (3 and 4 are legendary)
+//   head, face, neck, hand, back  index into WARDROBE[kind][slot] (0 is always 'none')
+//   mood    0 idle, 1 happy, 2 thinking, 3 sleepy, 4 startled
 
 export const KINDS = ['pumpkin', 'ghost', 'bat'];
 
@@ -13,30 +13,70 @@ export const KINDS = ['pumpkin', 'ghost', 'bat'];
 export const STAGE = ['#E3D4F7', '#D3F0E4', '#FFDCC8'];
 
 // Field sizes: value count and bit width. Order is fixed (it defines the build code).
+// The slot fields are sized for the largest list; isValidRecipe also checks the kind's own list length.
 export const FIELDS = [
   ['kind', 3, 2],
-  ['palette', 6, 3],
   ['eye', 18, 5],
   ['finish', 5, 3], // 3 and 4 only come from a summon or a serial, never from the build UI
-  ['accessory', 4, 2],
+  ['head', 8, 3],
+  ['face', 4, 2],
+  ['neck', 4, 2],
+  ['hand', 8, 3],
+  ['back', 4, 2],
   ['mood', 5, 3],
 ];
 
-// Curated palettes per kind. Index 0 keeps the original texture (hex is only the swatch colour).
-// A palette tints the body and arms only (shader tint, texture detail kept). Optional `head: { hex, mix }` adds a gentle
-// head tint (mix 0..1, default 0.3); without it the head keeps its original colours.
-export const PALETTES = {
+// Wardrobe slots, in the order traits() draws them and wornItems() lists them.
+export const SLOTS = ['head', 'face', 'neck', 'hand', 'back'];
+
+// Items per kind and slot. Index 0 is always 'none'. A slot whose list is only ['none'] is hidden in the UI.
+// Some props are baked into the base meshes and cannot be removed (pumpkin: witch hat on the head and a candy bucket in the
+// right hand; ghost: lantern in the right hand; bat: wings and big ears), so the slots work around them: the pumpkin's head
+// slot decorates its baked hat, the bat has no back slot, and 'hand' is always the character's LEFT hand.
+export const WARDROBE = {
+  pumpkin: {
+    head: ['none', 'crow', 'star_charm'],
+    face: ['none', 'monocle'],
+    neck: ['none', 'neckerchief', 'bowtie'],
+    hand: ['none', 'broom', 'wand', 'cane'],
+    back: ['none', 'cape'],
+  },
+  ghost: {
+    head: ['none', 'nightcap', 'halo', 'party_hat', 'bow', 'hat_witch'],
+    face: ['none'],
+    neck: ['none', 'scarf', 'bell_collar', 'bowtie'],
+    hand: ['none', 'candle', 'balloon'],
+    back: ['none', 'angel_wings'],
+  },
+  bat: {
+    head: ['none', 'top_hat', 'goggles'],
+    face: ['none', 'sunglasses'],
+    neck: ['none', 'vampire_collar', 'flight_scarf', 'bowtie'],
+    hand: ['none', 'tomato_juice', 'flashlight', 'ice_cream'],
+    back: ['none'],
+  },
+};
+
+// Items that load from public/models/acc/<id>.glb. Every other item id is built procedurally in code.
+export const GLB_ITEMS = new Set(['hat_witch']);
+
+// Three named costumes per kind, fixed order. A costume sets some slots and leaves the others 'none'.
+// Name copy lives in i18n as costume.<kind>.<id>.
+export const COSTUMES = {
   pumpkin: [
-    { hex: '#F28A2E', orig: true }, { hex: '#FFB48A' }, { hex: '#E0568F' },
-    { hex: '#9B7BE8' }, { hex: '#52C9A0' }, { hex: '#4A3A78' },
+    { id: 'scarecrow', slots: { head: 'crow', neck: 'neckerchief', hand: 'broom' } },
+    { id: 'wizard', slots: { head: 'star_charm', hand: 'wand', back: 'cape' } },
+    { id: 'gentleman', slots: { face: 'monocle', neck: 'bowtie', hand: 'cane' } },
   ],
   ghost: [
-    { hex: '#F4F1FA', orig: true }, { hex: '#7FD8B5' }, { hex: '#FF9EC4' },
-    { hex: '#7EB6FF' }, { hex: '#B59CF0' }, { hex: '#F6D56B' },
+    { id: 'pajama', slots: { head: 'nightcap', neck: 'scarf', hand: 'candle' } },
+    { id: 'angel', slots: { head: 'halo', neck: 'bell_collar', back: 'angel_wings' } },
+    { id: 'party', slots: { head: 'party_hat', neck: 'bowtie', hand: 'balloon' } },
   ],
   bat: [
-    { hex: '#6B4FA0', orig: true }, { hex: '#8B5CC8' }, { hex: '#FF8A6B' },
-    { hex: '#3FB5B0' }, { hex: '#E85C9A' }, { hex: '#5C6B8C' },
+    { id: 'vampire', slots: { head: 'top_hat', neck: 'vampire_collar', hand: 'tomato_juice' } },
+    { id: 'pilot', slots: { head: 'goggles', neck: 'flight_scarf', hand: 'flashlight' } },
+    { id: 'shades', slots: { face: 'sunglasses', neck: 'bowtie', hand: 'ice_cream' } },
   ],
 };
 
@@ -51,26 +91,23 @@ export const FINISHES = ['jelly', 'vinyl', 'glow', 'gold', 'holo'];
 export const PICKABLE_FINISHES = 3; // the build UI offers 0..2 only
 export const FIRST_LEGENDARY = 3;
 
-// Procedural props per kind. Index = recipe.accessory. Ids in PROCEDURAL are built in code; every other id is a GLB
-// at public/models/acc/<id>.glb (workshop.js hides the option when the file is missing). Keep index 1..2 stable for old codes.
-export const PROCEDURAL = new Set(['leaf', 'bow', 'fang']);
-export const ACCESSORIES = {
-  pumpkin: ['none', 'leaf', 'bucket', 'hat_witch'],
-  ghost: ['none', 'bow', 'lantern', 'hat_witch'],
-  bat: ['none', 'wings_bat', 'fang', 'bucket'],
-};
-
 export const MOODS = ['idle', 'happy', 'thinking', 'sleepy', 'startled'];
 
-export const DEFAULT = Object.freeze({ kind: 0, palette: 0, eye: 1, finish: 0, accessory: 0, mood: 0 });
+export const DEFAULT = Object.freeze({ kind: 0, eye: 1, finish: 0, head: 0, face: 0, neck: 0, hand: 0, back: 0, mood: 0 });
 
 export const SERIAL_MAX = 9999;
-const VERSION = 2; // 1 was the head/body/item recipe; old codes decode to null
+const VERSION = 3; // 1 was head/body/item, 2 was the palette + accessory recipe; old codes decode to null on purpose
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+const kindName = (k) => (typeof k === 'string' ? k : KINDS[k]);
+const wardrobeOf = (k) => { const n = kindName(k); return typeof n === 'string' && Object.hasOwn(WARDROBE, n) ? WARDROBE[n] : null; };
+const fieldSize = (name) => FIELDS.find(([k]) => k === name)[1];
 
 export function isValidRecipe(r) {
   if (!r || typeof r !== 'object') return false;
-  return FIELDS.every(([k, n]) => Number.isInteger(r[k]) && r[k] >= 0 && r[k] < n);
+  if (!FIELDS.every(([k, n]) => Number.isInteger(r[k]) && r[k] >= 0 && r[k] < n)) return false;
+  const w = WARDROBE[KINDS[r.kind]];
+  return SLOTS.every((s) => r[s] < w[s].length);
 }
 
 // Always returns a valid recipe (invalid input yields DEFAULT, never throws).
@@ -79,6 +116,50 @@ export function sanitize(r) {
   const out = {};
   for (const [k] of FIELDS) out[k] = r[k];
   return out;
+}
+
+// ---------- wardrobe helpers (pure) ----------
+// Slots that offer more than 'none' for this kind (kind index or name). Hidden slots are skipped by the UI.
+export function visibleSlots(kind) {
+  const w = wardrobeOf(kind);
+  return w ? SLOTS.filter((s) => w[s].length > 1) : [];
+}
+
+// Index of an item id in the kind's slot list, or -1.
+export function itemIndex(kind, slot, id) {
+  const w = wardrobeOf(kind);
+  return w && SLOTS.includes(slot) ? w[slot].indexOf(id) : -1;
+}
+
+// The item id worn in one slot ('none' for an unknown slot).
+export function itemId(recipe, slot) {
+  const r = sanitize(recipe);
+  return SLOTS.includes(slot) ? WARDROBE[KINDS[r.kind]][slot][r[slot]] : 'none';
+}
+
+// Worn items in SLOTS order: [{ slot, id }], 'none' left out.
+export function wornItems(recipe) {
+  const r = sanitize(recipe);
+  const w = WARDROBE[KINDS[r.kind]];
+  return SLOTS.filter((s) => r[s] > 0).map((s) => ({ slot: s, id: w[s][r[s]] }));
+}
+
+// The recipe wearing exactly this costume: its slots set, every other slot 'none'. Kind, eye, finish and mood are kept.
+// An id that is not one of the kind's costumes returns the sanitized recipe unchanged.
+export function applyCostume(recipe, costumeId) {
+  const r = sanitize(recipe);
+  const c = COSTUMES[KINDS[r.kind]].find((x) => x.id === costumeId);
+  if (!c) return r;
+  for (const s of SLOTS) r[s] = c.slots[s] ? itemIndex(r.kind, s, c.slots[s]) : 0;
+  return r;
+}
+
+// The costume id when the worn set equals a costume exactly, else null.
+export function costumeOf(recipe) {
+  const r = sanitize(recipe);
+  const worn = wornItems(r);
+  const c = COSTUMES[KINDS[r.kind]].find((x) => Object.keys(x.slots).length === worn.length && worn.every((w) => x.slots[w.slot] === w.id));
+  return c ? c.id : null;
 }
 
 // 4-bit check over the header+field bits.
@@ -90,7 +171,7 @@ function check4(bits) {
 
 const pushBits = (out, v, w) => { for (let i = w - 1; i >= 0; i--) out.push((v >> i) & 1); };
 
-// Build code: 3-bit version + 18 field bits + 4-bit check = 25 bits, padded to 36, six base64url chars.
+// Build code: 3-bit version + 25 field bits + 4-bit check = 32 bits, padded to 36, six base64url chars.
 export function encode(recipe) {
   const r = sanitize(recipe);
   const bits = [];
@@ -149,61 +230,71 @@ export function validSerial(s) {
 // Cumulative finish odds for a serial: jelly 50%, vinyl 28%, glow 14%, gold 4%, holo 4%. Legendary = gold or holo (8%).
 export const FINISH_CUTS = [0.5, 0.78, 0.92, 0.96];
 
-// A serial maps to a full recipe, deterministically (seeded PRNG, fixed draw order).
+// Share of serials that come out wearing a full costume (the rest get a free mix of slots).
+export const COSTUME_ODDS = 0.5;
+
+// A serial maps to a full recipe, deterministically (seeded PRNG, fixed draw order):
+// kind, eye, finish, then the outfit (one draw: costume or free mix; costume picks one of three, free mix draws every
+// slot in SLOTS order from its whole list, 'none' included), then mood.
 export function traits(serial) {
   const s = validSerial(serial) ? serial : 0;
   const rnd = mulberry32((Math.imul(s + 1, 2654435761) ^ SALT) >>> 0);
   const pick = (n) => Math.min(n - 1, Math.floor(rnd() * n));
   const kind = pick(3);
-  const palette = pick(6);
   const eye = pick(18);
   const f = rnd();
   const finish = f < FINISH_CUTS[0] ? 0 : f < FINISH_CUTS[1] ? 1 : f < FINISH_CUTS[2] ? 2 : f < FINISH_CUTS[3] ? 3 : 4;
-  const accessory = pick(4);
-  const mood = pick(5);
-  return { kind, palette, eye, finish, accessory, mood };
+  const base = { kind, eye, finish, head: 0, face: 0, neck: 0, hand: 0, back: 0, mood: 0 };
+  const kn = KINDS[kind];
+  let out;
+  if (rnd() < COSTUME_ODDS) {
+    out = applyCostume(base, COSTUMES[kn][pick(COSTUMES[kn].length)].id);
+  } else {
+    out = { ...base };
+    for (const slot of SLOTS) out[slot] = pick(WARDROBE[kn][slot].length);
+  }
+  out.mood = pick(5);
+  return out;
 }
 
 export const pad4 = (n) => String(n).padStart(4, '0');
 
-// ---------- tier: legendary = gold or holo finish; rare = three or more uncommon picks ----------
+// ---------- tier: legendary = gold or holo finish; rare = three or more points ----------
+// A point is each worn item, the glow-in-the-dark finish, and the brightest eye level.
 export const TIERS = ['common', 'rare', 'legendary'];
 export const isLegendary = (recipe) => sanitize(recipe).finish >= FIRST_LEGENDARY;
 export function tierOf(recipe) {
   const r = sanitize(recipe);
   if (r.finish >= FIRST_LEGENDARY) return 'legendary';
-  const pts = (r.palette >= 4 ? 1 : 0) + (eyeColorOf(r.eye) >= 4 ? 1 : 0) + (eyeLevelOf(r.eye) === 2 ? 1 : 0) + (r.finish === 2 ? 1 : 0) + (r.accessory > 0 ? 1 : 0);
-  return pts >= 3 ? 'rare' : 'common';
+  const score = wornItems(r).length + (r.finish === 2 ? 1 : 0) + (eyeLevelOf(r.eye) === 2 ? 1 : 0);
+  return score >= 3 ? 'rare' : 'common';
 }
 
 // ---------- lab helpers (pure, so the keyboard and Surprise me behaviour is testable) ----------
 // Next or previous option of one field. Kind is never cycled here (it is chosen in step 1).
 // Eyes cycle the glow colour and keep the intensity. Finish cycles the three pickable finishes only.
-// `ok(kindIndex, accessoryIndex)` is optional: workshop.js says which accessory GLBs actually loaded.
-export function cycleField(recipe, field, dir = 1, ok) {
+// Slot fields cycle through the kind's own list (a hidden slot stays 'none').
+export function cycleField(recipe, field, dir = 1) {
   const r = sanitize(recipe);
   const d = dir < 0 ? -1 : 1;
   const wrap = (v, n) => (((v + d) % n) + n) % n;
   if (field === 'eye') r.eye = makeEye(wrap(eyeColorOf(r.eye), EYE_COLORS.length), eyeLevelOf(r.eye));
   else if (field === 'finish') r.finish = r.finish >= PICKABLE_FINISHES ? (d > 0 ? 0 : PICKABLE_FINISHES - 1) : wrap(r.finish, PICKABLE_FINISHES);
-  else if (field === 'accessory') {
-    const n = FIELDS.find(([k]) => k === 'accessory')[1];
-    let v = r.accessory;
-    for (let i = 0; i < n; i++) { v = wrap(v, n); if (!ok || v === 0 || ok(r.kind, v)) { r.accessory = v; break; } }
-  } else if (field === 'palette' || field === 'mood') {
-    const n = FIELDS.find(([k]) => k === field)[1];
-    r[field] = wrap(r[field], n);
-  }
+  else if (field === 'mood') r.mood = wrap(r.mood, fieldSize('mood'));
+  else if (SLOTS.includes(field)) r[field] = wrap(r[field], WARDROBE[KINDS[r.kind]][field].length);
   return r;
 }
 
-// Randomises palette, eye, finish (never legendary) and accessory; keeps kind and mood. Always differs from the input.
-export function surprise(recipe, rnd, ok) {
+// Randomises eye, finish (never legendary) and outfit (half the time a whole costume, else a random item per slot).
+// Keeps kind and mood. Always differs from the input.
+export function surprise(recipe, rnd) {
   const r = sanitize(recipe);
   const pick = (n) => Math.min(n - 1, Math.floor(rnd() * n));
-  const accs = [0, 1, 2, 3].filter((i) => !ok || i === 0 || ok(r.kind, i));
-  const out = { ...r, palette: pick(6), eye: pick(18), finish: pick(PICKABLE_FINISHES), accessory: accs[pick(accs.length)] };
-  if (FIELDS.every(([k]) => out[k] === r[k])) out.palette = (out.palette + 1) % 6;
+  const kn = KINDS[r.kind];
+  let out = { ...r, eye: pick(fieldSize('eye')), finish: pick(PICKABLE_FINISHES) };
+  if (rnd() < COSTUME_ODDS) out = applyCostume(out, COSTUMES[kn][pick(COSTUMES[kn].length)].id);
+  else for (const s of SLOTS) out[s] = pick(WARDROBE[kn][s].length);
+  if (FIELDS.every(([k]) => out[k] === r[k])) out.eye = (out.eye + 1) % fieldSize('eye');
   return out;
 }
 
@@ -256,7 +347,7 @@ const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 // Fixed field order, version-prefixed. Returns null for an invalid serial or recipe.
 export function canonical(serial, recipe) {
   if (!validSerial(serial) || !isValidRecipe(recipe)) return null;
-  return ['bol2', serial, ...FIELDS.map(([k]) => recipe[k])].join('|');
+  return ['bol3', serial, ...FIELDS.map(([k]) => recipe[k])].join('|');
 }
 
 // RFC 4648 base32 without padding.

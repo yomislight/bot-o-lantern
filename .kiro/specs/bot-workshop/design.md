@@ -151,3 +151,99 @@ The cover card also prints the check code from §16.
 | Emotion poses look broken on split parts | Keep amplitudes small; check each kind in the 3×3 grid |
 | Particle cost on phones | Fixed pool of 12 sprites, no per-frame allocation |
 | Speech lines feel generic or AI-ish | Write original lines per kind, keep lines short, review with the dbs-ai-check skill |
+
+
+## 19. Wardrobe (2026-12-01, replaces the palette; supersedes the recipe in §5)
+Owner decision 5 in `product.md`. Requirement: R19. The palette tint is gone: every character keeps its original texture. Customisation is dress-up from a per-kind wardrobe, with three named costumes per kind. Parts are head-only (`part_head`, `part_body`).
+
+### 19.1 Recipe v3
+```
+recipe = { kind, eye, finish, head, face, neck, hand, back, mood }
+```
+| Field | Values | Bits | Note |
+|---|---|---|---|
+| kind | 3 | 2 | pumpkin, ghost, bat |
+| eye | 18 | 5 | glow colour (6) × 3 + intensity level |
+| finish | 5 | 3 | 0 jelly, 1 vinyl, 2 glow, 3 gold, 4 holo (3 and 4 only from a serial or summon) |
+| head | 8 | 3 | index into `WARDROBE[kind].head` |
+| face | 4 | 2 | |
+| neck | 4 | 2 | |
+| hand | 8 | 3 | the character's LEFT hand |
+| back | 4 | 2 | |
+| mood | 5 | 3 | unchanged |
+
+Field bits 25, plus 3 version bits (`VERSION = 3`), plus 4 check bits = 32, padded to 36, still six base64url characters. Field order is the table order and defines the build code. A slot value must also be below the kind's own list length (`isValidRecipe`), so a ghost face of 1 or a bat back of 1 is invalid. `sanitize` keeps its contract: invalid input gives a copy of `DEFAULT = { kind:0, eye:1, finish:0, head:0, face:0, neck:0, hand:0, back:0, mood:0 }`. Version 1 and 2 codes decode to `null` on purpose (the site is not launched). The check-code canonical string prefix is `bol3`: `bol3|<serial>|<kind>|<eye>|<finish>|<head>|<face>|<neck>|<hand>|<back>|<mood>`. `functions/api/sign.js` and `verify.js` import `decode`, `parseSerial`, `signCheck`, `recipeForVerify`, `sameCheck` and `isCheckCode`, all unchanged in signature, so they need no edit.
+
+### 19.2 Catalogue
+`SLOTS = ['head','face','neck','hand','back']`. Index 0 is always `none`. A slot whose list is only `none` is hidden (no tab, no chips).
+
+| Kind | head | face | neck | hand | back |
+|---|---|---|---|---|---|
+| pumpkin | crow, star_charm (decorate the baked witch hat; label "Hat charm") | monocle | neckerchief, bowtie | broom, wand, cane | cape |
+| ghost | nightcap, halo, party_hat, bow, hat_witch | hidden | scarf, bell_collar, bowtie | candle, balloon | angel_wings |
+| bat | top_hat, goggles | sunglasses | vampire_collar, flight_scarf, bowtie | tomato_juice, flashlight, ice_cream | hidden |
+
+Baked props stay: pumpkin head has a witch hat and its right hand holds a candy bucket; the ghost's right hand holds a lantern; the bat has wings and big ears. The `hand` slot is the LEFT hand on all three kinds. `GLB_ITEMS = new Set(['hat_witch'])` loads from `public/models/acc/hat_witch.glb`; every other id is procedural. Slots with a single item: pumpkin face (monocle), pumpkin back (cape), bat face (sunglasses) and ghost back (angel wings). The owner brief named the first three as the allowed single-item slots; the catalogue it gave also leaves the ghost's back with one item, so the sanity test allows that as well. Add a second ghost back item if two is wanted.
+
+### 19.3 Costumes
+`COSTUMES[kind]` is a fixed-order list of `{ id, slots }`. Name copy: `costume.<kind>.<id>`.
+
+| Kind | Costume | Slots |
+|---|---|---|
+| pumpkin | scarecrow | head crow, neck neckerchief, hand broom |
+| pumpkin | wizard | head star_charm, hand wand, back cape |
+| pumpkin | gentleman | face monocle, neck bowtie, hand cane |
+| ghost | pajama | head nightcap, neck scarf, hand candle |
+| ghost | angel | head halo, neck bell_collar, back angel_wings |
+| ghost | party | head party_hat, neck bowtie, hand balloon |
+| bat | vampire | head top_hat, neck vampire_collar, hand tomato_juice |
+| bat | pilot | head goggles, neck flight_scarf, hand flashlight |
+| bat | shades | face sunglasses, neck bowtie, hand ice_cream |
+
+Every costume wears exactly three items. `applyCostume(recipe, id)` sets the costume's slots and every other slot to `none`; kind, eye, finish and mood are kept. `costumeOf(recipe)` returns the id when the worn set equals a costume exactly, else `null` (this drives the selected state of the costume chips, and "Mix your own" when `null`).
+
+### 19.4 Traits, tier and measured shares
+`traits(serial)` draws from one seeded PRNG in a fixed order: kind (3), eye (18), finish (`FINISH_CUTS` unchanged), then the outfit, then mood (5). The outfit is one draw `rnd() < COSTUME_ODDS (0.5)`: costume → pick one of the kind's three; free mix → for each slot in `SLOTS` order, pick uniformly from its whole list (`none` included, hidden slots still consume a draw). `surprise` follows the same shape (kind and mood kept, finish among the three pickable, eye random, 50 % a random costume, else a random item per slot, always differs from the input).
+
+Tier: legendary = `finish >= 3` (unchanged, 8 %). Rare = score ≥ 3, where score = number of worn items + 1 if finish is glow in the dark + 1 if the eye intensity level is the brightest. Common otherwise.
+
+Expected shares over serials 0..9999. **No shell was available in the authoring session, so these are exact probabilities worked out by hand, not a measurement.** Claude Code confirms them by running the rarity test, which prints the measured shares in its failure message. Sampling error over 10 000 serials is about 0.4 points.
+- Finish: non-legendary glow 14 %, jelly or vinyl 78 %, legendary 8 %. Eye level bright: 1/3. Bonus B = glow + bright eye: P(B=0) 0.520, P(B=1) 0.353, P(B=2) 0.047 (among non-legendary finishes).
+- Costume branch (50 %): three items already score 3, so every non-legendary costume bot is rare: 0.92 rare.
+- Free-mix branch (50 %): rare when worn items + B ≥ 3. Per kind: pumpkin 0.747, ghost 0.699, bat 0.671; mean 0.706.
+- Targets used by the test: **legendary 8.0 % (±1.5), rare 81.3 % (±2), common 10.7 % (±2)**. About 51 % of serials are exactly a costume (50 % by design plus free mixes that happen to match one); the test allows 46–56 %.
+
+**Open decision for the owner.** With this rule "rare" is the normal case (81 %), which weakens the badge. The brief fixed the rule, so it is implemented as written. A one-line change in `tierOf` (`score >= 4`) gives rare ≈ 40 %, common ≈ 52 %, legendary 8 %, and makes a costume rare only with a glow finish or bright eyes. Decide before the cover card and landing copy mention tiers.
+
+### 19.5 `bots.js` contract (pure, no DOM)
+Exports added: `SLOTS`, `WARDROBE`, `GLB_ITEMS`, `COSTUMES`, `COSTUME_ODDS`, `itemId(recipe, slot)`, `itemIndex(kind, slot, id)`, `wornItems(recipe)` → `[{slot, id}]` in `SLOTS` order, `applyCostume(recipe, costumeId)`, `costumeOf(recipe)`, `visibleSlots(kind)` (kind index or name). Removed: `PALETTES`, `ACCESSORIES`, `PROCEDURAL`, and the `ok` callback of `cycleField` and `surprise`. Changed: `FIELDS`, `DEFAULT`, `traits`, `tierOf`, `cycleField` (slot fields cycle inside the kind's list; `palette` and `accessory` no longer exist), `surprise(recipe, rnd)`, `canonical` (`bol3`). Kept: `KINDS`, `STAGE`, `EYE_COLORS`, `EYE_LEVELS`, `FINISHES`, `MOODS`, `FINISH_CUTS`, `PICKABLE_FINISHES`, `FIRST_LEGENDARY`, `makeEye`, `eyeColorOf`, `eyeLevelOf`, encode and decode, sign helpers, `localName`, `resolveBot`, `recipeForVerify`.
+
+### 19.6 `wardrobe.js` builder contract (run 2)
+No brief for this file reached the authoring session, so this is the contract the data model needs; run 2 may refine it and should update this section when it does.
+- New module `public/wardrobe.js`, imports `three`, no other dependency. It knows item ids and shapes, not recipes: `buildItem(id) → THREE.Group`, a pure function of the id (cached geometry and materials per id), `+y` up, `+z` toward the viewer, origin at the attach point, `userData = { id }`. `none` and unknown ids return `null`. `hat_witch` returns a clone of the preloaded GLB scene (`preloadItems(loader)` loads it once; until then it returns an empty group, never throws).
+- Clay look: `MeshStandardMaterial`, roughness about 0.65, flat colours per item, no textures. Glowing parts (candle flame, flashlight lens) use emissive so the bloom pass sees them. At most about 12 meshes per item.
+- Fit data lives in a `FIT[kind][id]` table: position, rotation and scale as fractions of the anchor part's bounding-box height, so one number set works at any model scale. Tuning happens there, not in item geometry.
+- Dressing is a diff: `workshop.js` compares the new recipe with what each slot wears, removes the old group (stitch-out), adds the new one (stitch-in, snap under reduced motion). Items are children of the anchor node, so dissect carries them along.
+- Every item is built once in the load warm-up render, so `programs +0 since load` holds after clicking any chip.
+- Disposal: removing an item disposes nothing that is cached; cached resources live for the page.
+
+### 19.7 Anchors
+| Slot | Parent | Anchor |
+|---|---|---|
+| head | `part_head` | `sock_hat` (pumpkin: on the baked hat, charms hang from the brim or sit on top) |
+| face | `part_head` | `sock_eyes`, pushed to the front of the head bounding box |
+| neck | `part_body` | `socket_head`, a ring at the neck join sized from the body's top width |
+| hand | `part_body` | `socket_hand_L` (the character's left; confirm its sign in the model, +x if the character faces +z) |
+| back | `part_body` | `socket_back`, behind the body (−z) |
+If a socket is missing, derive the anchor from the parent's bounding box with the same fractions and log one console warning. Sockets are read by name, never by index (parts.md).
+
+### 19.8 Dock tabs
+`COSTUME`, then one tab per visible slot in `SLOTS` order (`HAT`, `FACE`, `NECK`, `HAND`, `BACK`), then `Eyes`, `Finish`, `Mood`, `Dissect`. The costume tab shows the three costume chips plus "Mix your own" (selected when `costumeOf` is `null`). Each slot tab shows the kind's items with `none` first. Pumpkin's head tab label uses `slot.head.pumpkin` ("Hat charm") in headings and aria text. Tabs of hidden slots are not rendered, so the dock has 10 tabs for the pumpkin and 9 for the ghost and the bat; at 375 px the tab row scrolls horizontally (run 3).
+
+### 19.9 i18n keys
+Added prefixes: `cat.costume|head|face|neck|hand|back`, `slot.*` (including `slot.head.pumpkin`), `item.<id>` (27 ids plus `item.none`), `costume.<kind>.<id>` (9) plus `costume.none`, `dx.spec.item` (one generic dissect line with `{item}`, replacing `dx.spec.acc.<kind>.<n>`). Removed: `cat.palette`, `cat.acc`, `pal.*`, `acc.*`, `dx.spec.acc.*`. Changed: `lab.shuffled`. Not yet updated, belongs to run 3: `land.2.b` and `land.t.common` still mention palettes.
+
+### 19.10 Added properties
+9. For every kind and costume, `applyCostume` gives a valid recipe, `costumeOf(applyCostume(r, c)) === c`, and every costume item exists in `WARDROBE[kind]` in the named slot. Taking one item off or adding another breaks the match.
+10. Every item id in `WARDROBE` has `item.<id>` copy in zh and en, every costume has `costume.<kind>.<id>`, every visible slot has `slot.<slot>` and `cat.<slot>`, and no orphan `item.*` or `costume.*` key exists.
+The rarity property (§12 property 2) uses the targets in §19.4.
