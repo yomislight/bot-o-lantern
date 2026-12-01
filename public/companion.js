@@ -4,7 +4,7 @@
 //   click: happy, hop and a speech bubble       60 s without input: sleepy (Zzz)       local 22:00-06:00: brighter eyes
 //   pomodoro 25/5 (toggle): thinking while focusing, celebrate and an encouraging line at the end, a reminder after the break
 import { t, applyLang } from './i18n.js?v=13';
-import { createWorkshop } from './workshop.js?v=12';
+import { createWorkshop } from './workshop.js?v=13';
 import { resolveBot, KINDS } from './bots.js?v=4';
 import { contextFor, pickIndex, speechKey } from './speech.js?v=1';
 import { IDLE_MS, NIGHT_GLOW, isNight, createPomodoro, fmtClock } from './companion-core.js?v=1';

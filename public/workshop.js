@@ -877,8 +877,8 @@ export async function createWorkshop(container, opts = {}) {
   }
 
   // ---------- scroll director (landing page): the page sets goals, the loop eases toward them ----------
-  const VF = ['az', 'el', 'zoom', 'cx', 'cy', 'dy'];
-  const vc = { az: 0, el: 0.1, zoom: 1.15, cx: 0.5, cy: 0.5, dy: 0 }; // drawn
+  const VF = ['az', 'el', 'zoom', 'cx', 'cy', 'dy', 'pr'];
+  const vc = { az: 0, el: 0.1, zoom: 1.15, cx: 0.5, cy: 0.5, dy: 0, pr: 1 }; // drawn. pr: 0..1, the lever and the back coil shrink away (copy side of a chapter)
   const vg = { ...vc }; // goal
   let view = false;
   const _tg = new THREE.Vector3();
@@ -892,6 +892,9 @@ export async function createWorkshop(container, opts = {}) {
     const ce = Math.cos(vc.el);
     camera.position.set(_tg.x + dist * Math.sin(vc.az) * ce, _tg.y + dist * Math.sin(vc.el), _tg.z + dist * Math.cos(vc.az) * ce);
     camera.lookAt(_tg);
+    const ps = Math.max(0.001, Math.min(1, vc.pr)); // the lever and the back coil sit on the right of the bot
+    lever.scale.setScalar(ps);
+    coils[1].g.scale.setScalar(ps);
     camera.setViewOffset(W, H, (0.5 - vc.cx) * W, (0.5 - vc.cy) * H, W, H);
     camera.updateProjectionMatrix();
   }
@@ -1591,7 +1594,7 @@ export async function createWorkshop(container, opts = {}) {
     // scroll camera: az/el radians, zoom (1 = bot fills about 74% of the height), cx/cy = bot centre as screen fractions, dy = target shift in bot heights
     setView(v) {
       Object.assign(vg, v);
-      if (!view) { view = true; Object.assign(vc, vg); layout(); } else if (reduced()) { Object.assign(vc, vg); }
+      if (!view) { view = true; Object.assign(vc, vg); layout(); } else if (reduced()) { Object.assign(vc, vg); applyView(); }
       poke();
     },
     // zoom/cx/cy that put the bot centre at pixel (x, y) with an apparent height of h pixels

@@ -125,6 +125,15 @@ body[data-mode="landing"] #stage canvas{touch-action:pan-y;cursor:default}
   .mock{left:20px;right:20px;top:8vh;width:auto}
   .mk-icons{display:none}
   .outro .copy{padding-bottom:6vh;grid-column:1 / -1}
+  /* 02: compact finish rows (A B C in one line) so the card is short and the whole bot fits above it */
+  .fins{display:flex;gap:0 14px;margin-top:14px}
+  .fins li{flex:1 1 0;grid-template-columns:auto 1fr;gap:8px;font-size:11px;letter-spacing:.06em}
+  .fins li::after{display:none}
+  /* 04: the mock window sits in the flow right above the copy, clear of the header, no empty band between them */
+  #c4 .chap-in{grid-template-rows:auto auto;align-content:center;row-gap:26px;padding-top:76px}
+  #c4 .chap-in::after{display:none}
+  #c4 .mock{position:relative;left:auto;right:auto;top:auto;grid-row:1;grid-column:1;width:100%;align-self:start}
+  #c4 .copy{grid-row:2}
 }
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}

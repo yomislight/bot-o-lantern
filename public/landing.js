@@ -2,7 +2,7 @@
 // Chapters: 0 hero (lights come on one by one), 1 meet the specimens, 2 make it yours (wake + palettes and finishes),
 // 3 dissect, 4 take it home, 5 rarity, outro. Each character stays whole: no part swapping.
 import { t, applyLang } from './i18n.js?v=13';
-import { createWorkshop } from './workshop.js?v=12';
+import { createWorkshop } from './workshop.js?v=13';
 import { DEFAULT, makeEye } from './bots.js?v=4';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -58,9 +58,13 @@ function viewGoal(act, P, narrow) {
     case 1: { // the camera visits each specimen in turn, drifting a little around it
       const s = p < 0.34 ? 0 : p < 0.67 ? 1 : 2;
       const loc = clamp((p - [0, 0.34, 0.67][s]) / 0.33, 0, 1);
-      return { az: [-0.4, 0.15, -0.15][s] + lerp(-0.3, 0.3, loc), el: 0.12, zoom: R(1.15, 1.0) - 0.06 * Math.sin(loc * Math.PI), cx, cy };
+      // ghost and bat read larger than the pumpkin at the same zoom, so pull back to equal visual height (desktop)
+      const fit = narrow ? 1 : [1, 1.4, 1.22][s];
+      return { az: [-0.4, 0.15, -0.15][s] + lerp(-0.3, 0.3, loc), el: 0.12, zoom: (R(1.15, 1.0) - 0.06 * Math.sin(loc * Math.PI)) * fit, cx, cy };
     }
-    case 2: return { az: lerp(0.35, -0.1, p), el: 0.08, zoom: R(1.1, 1.0), cx, cy };
+    case 2: return narrow
+      ? { az: lerp(0.35, -0.1, p), el: 0.08, zoom: 1.55, cx, cy: 0.27 } // the copy card is tall here: the whole bot stays in the strip above it
+      : { az: lerp(0.35, -0.1, p), el: 0.08, zoom: 1.1, cx, cy };
     case 3: return { az: lerp(0.5, -0.4, p), el: 0.14, zoom: R(1.5, 1.6), cx: narrow ? 0.5 : 0.66, cy };
     case 4: {
       const r = (mock === 'desk' ? $('#slotDesk') : $('#slotStream')).getBoundingClientRect();
@@ -121,7 +125,8 @@ function sync() {
   mStream.classList.toggle('is-on', act === 4 && mock === 'stream');
   ws.setStage(act !== 4);
 
-  ws.setView(viewGoal(act, P, narrow));
+  // The lever and back coil stand on the right of the bot. In chapter 01 the copy is on the right, so they shrink away there.
+  ws.setView({ ...viewGoal(act, P, narrow), pr: act === 1 && !narrow ? 0 : 1 });
 
   // rails
   const cur = Math.min(act, 5);
