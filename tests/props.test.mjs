@@ -169,10 +169,10 @@ test('traits(serial) is deterministic and valid for all serials', () => {
   }), { numRuns: 500 });
 });
 
-// Tier targets over serials 0..9999 (design §19.4). legendary = finish 8 % (unchanged). rare = score >= 3, where a costume alone
-// scores 3, so every non-legendary costume bot is rare. These come from the exact probabilities (see design §19.4); Claude Code
-// should confirm them by running this test and update the numbers if the measured shares sit more than half a point away.
-const TARGET = { legendary: 0.08, rare: 0.813, common: 0.107 };
+// Tier targets over serials 0..9999 (design §19.4). legendary = finish 8 % (unchanged). rare = score >= 4, where a costume alone
+// scores 3, so a costume is rare only with a glow finish or the brightest eyes. Measured by Claude Code over serials 0..9999:
+// common 52.06 %, rare 39.94 %, legendary 8.00 %.
+const TARGET = { legendary: 0.08, rare: 0.3994, common: 0.5206 };
 const TOL = { legendary: 0.015, rare: 0.02, common: 0.02 };
 
 test('serial to traits: legendary means gold or holo, and the rarity mix stays near its design', () => {
@@ -225,19 +225,24 @@ test('localName is deterministic and draws from the lists', () => {
   assert.deepEqual(localName({}, undefined), { name: '', tagline: '' });
 });
 
-test('tierOf returns a known tier: gold or holo is legendary, otherwise three points make it rare', () => {
+test('tierOf returns a known tier: gold or holo is legendary, otherwise four points make it rare', () => {
   fc.assert(fc.property(recipeArb, (r) => {
     const tier = tierOf(r);
     assert.ok(['common', 'rare', 'legendary'].includes(tier));
     assert.equal(tier === 'legendary', r.finish >= FIRST_LEGENDARY);
     if (r.finish < FIRST_LEGENDARY) {
       const score = wornItems(r).length + (r.finish === 2 ? 1 : 0) + (eyeLevelOf(r.eye) === 2 ? 1 : 0);
-      assert.equal(tier, score >= 3 ? 'rare' : 'common', JSON.stringify(r));
+      assert.equal(tier, score >= 4 ? 'rare' : 'common', JSON.stringify(r));
     }
   }));
-  // a bare bot is common, a whole costume is rare
+  // a bare bot and a plain costume (three points) are common; a costume with a glow finish or the brightest eyes is rare
   assert.equal(tierOf(DEFAULT), 'common');
-  for (const k of KINDS) for (const c of COSTUMES[k]) assert.equal(tierOf(applyCostume({ ...DEFAULT, kind: KINDS.indexOf(k) }, c.id)), 'rare', `${k} ${c.id}`);
+  for (const k of KINDS) for (const c of COSTUMES[k]) {
+    const base = applyCostume({ ...DEFAULT, kind: KINDS.indexOf(k) }, c.id);
+    assert.equal(tierOf(base), 'common', `${k} ${c.id}`);
+    assert.equal(tierOf({ ...base, finish: 2 }), 'rare', `${k} ${c.id} glow`);
+    assert.equal(tierOf({ ...base, eye: makeEye(eyeColorOf(base.eye), 2) }), 'rare', `${k} ${c.id} bright eyes`);
+  }
 });
 
 test('cycleField: valid, touches only its field, and a full lap returns to the start', () => {

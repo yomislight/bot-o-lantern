@@ -259,15 +259,17 @@ export function traits(serial) {
 
 export const pad4 = (n) => String(n).padStart(4, '0');
 
-// ---------- tier: legendary = gold or holo finish; rare = three or more points ----------
+// ---------- tier: legendary = gold or holo finish; rare = four or more points ----------
 // A point is each worn item, the glow-in-the-dark finish, and the brightest eye level.
+// A costume alone (three items) is common; it turns rare with a glow finish or the brightest eyes.
+// Measured over serials 0..9999: common 52.06 %, rare 39.94 %, legendary 8.00 %.
 export const TIERS = ['common', 'rare', 'legendary'];
 export const isLegendary = (recipe) => sanitize(recipe).finish >= FIRST_LEGENDARY;
 export function tierOf(recipe) {
   const r = sanitize(recipe);
   if (r.finish >= FIRST_LEGENDARY) return 'legendary';
   const score = wornItems(r).length + (r.finish === 2 ? 1 : 0) + (eyeLevelOf(r.eye) === 2 ? 1 : 0);
-  return score >= 3 ? 'rare' : 'common';
+  return score >= 4 ? 'rare' : 'common';
 }
 
 // ---------- lab helpers (pure, so the keyboard and Surprise me behaviour is testable) ----------

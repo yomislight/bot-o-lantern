@@ -1,12 +1,12 @@
 // Bot-o-Lantern lab UI. Step 1: pick a character. Step 2: DIY inside it. Step 3: lever, wake, claim.
 // Scene logic lives in workshop.js. Option changes here only write uniforms and swap material references there.
-import { t, applyLang, getLang } from './i18n.js?v=13';
-import { createWorkshop } from './workshop.js?v=13';
+import { t, applyLang, getLang } from './i18n.js?v=14';
+import { createWorkshop } from './workshop.js?v=14';
 import { MOOD_EMOTION } from './emotion.js?v=2';
 import { contextFor, pickIndex, speechKey } from './speech.js?v=1';
 import { companionUrl, COMPANION_W, COMPANION_H, POPUP_FEATURES } from './companion-core.js?v=1';
-import { KINDS, STAGE, ACCESSORIES, PALETTES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye } from './bots.js?v=4';
-import { savePng, copyText, drawCover, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=2';
+import { KINDS, STAGE, SLOTS, WARDROBE, COSTUMES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye, applyCostume, costumeOf, visibleSlots, itemId, wornItems } from './bots.js?v=5';
+import { savePng, copyText, drawCover, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=3';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -15,15 +15,22 @@ const pickEl = $('#pick'), statusEl = $('#labStatus'), specEl = $('#spec'), hint
 const rmq = matchMedia('(prefers-reduced-motion: reduce)');
 const announce = (msg) => { live.textContent = ''; setTimeout(() => { live.textContent = msg; }, 30); };
 
-// DIY categories. Each has its own colour (active underline, selected border, dot). Keys 1-6 select them.
-const CATS = [
-  { id: 'palette', color: '#FF7EB6', label: 'cat.palette' },
-  { id: 'eyes', color: '#F2C230', label: 'cat.eyes' },
-  { id: 'finish', color: '#7B4FE0', label: 'cat.finish' },
-  { id: 'acc', color: '#3FBF6E', label: 'cat.acc' },
-  { id: 'mood', color: '#FF7A1A', label: 'cat.mood' },
-  { id: 'dissect', color: '#1E1630', label: 'cat.dissect' },
-];
+// DIY tabs (design §19.8): COSTUME, one per visible slot of the kind (SLOTS order), then EYES, FINISH, MOOD, DISSECT.
+// Each has its own colour (active underline, selected border, dot). Keys 1-9 and 0 pick the visible tabs in order.
+const SLOT_COLOR = { head: '#3FBF6E', face: '#2FA7D9', neck: '#E0508F', hand: '#C98A1A', back: '#6F5BD6' };
+const slotLabelKey = (slot, kind) => (slot === 'head' && kind === 'pumpkin' ? 'slot.head.pumpkin' : 'cat.' + slot); // pumpkin: "Hat charm"
+function tabsFor(kindIdx) {
+  const kind = KINDS[kindIdx];
+  return [
+    { id: 'costume', color: '#FF7EB6', label: 'cat.costume' },
+    ...visibleSlots(kindIdx).map((s) => ({ id: s, color: SLOT_COLOR[s], label: slotLabelKey(s, kind), slot: s })),
+    { id: 'eyes', color: '#F2C230', label: 'cat.eyes' },
+    { id: 'finish', color: '#7B4FE0', label: 'cat.finish' },
+    { id: 'mood', color: '#FF7A1A', label: 'cat.mood' },
+    { id: 'dissect', color: '#1E1630', label: 'cat.dissect' },
+  ];
+}
+const keyOfTab = (i) => (i === 9 ? '0' : String(i + 1));
 
 // Share view: build.html#s=<serial> or #c=<build code>[&n=<serial>]. Malformed input falls back to the lab.
 const hp = new URLSearchParams(location.hash.slice(1));
@@ -34,8 +41,10 @@ document.body.classList.toggle('share', SHARE);
 
 let recipe = { ...initial.recipe };
 let ws = null, step = SHARE ? 3 : 1, serial = SHARE ? initial.serial : null, fixedSerial = SHARE ? initial.serial : null;
-const accOk = (k, i) => !ws || ws.hasAccessory(k, i); // accessory GLB present? (options without a model are hidden)
-let powering = false, claimed = null, activeCat = 'palette', dissected = false, ghost = false, soundOn = false;
+// A GLB item whose file failed to load is hidden (workshop.js itemReady). Everything else is always ready.
+const ready = (id) => id === 'none' || !ws || typeof ws.itemReady !== 'function' || ws.itemReady(id);
+const outfitReady = (r) => wornItems(r).every((w) => ready(w.id));
+let powering = false, claimed = null, activeCat = 'costume', dissected = false, ghost = false, soundOn = false;
 const history = []; // recipes before each change, newest last (Undo)
 
 // ---------- sound: off by default, three tiny WebAudio blips ----------
@@ -97,8 +106,19 @@ function chip(o) {
   b.type = 'button'; b.className = 'chip';
   if (o.field !== undefined) { b.dataset.field = o.field; b.dataset.v = String(o.v); }
   if (o.emo) b.dataset.emo = o.emo; // reaction preview: plays an emotion, never changes the recipe
-  if (o.sw) { const d = document.createElement('i'); d.className = 'sw' + (o.orig ? ' orig' : ''); d.style.setProperty('--sw', o.sw); d.setAttribute('aria-hidden', 'true'); b.append(d); }
-  const s = document.createElement('span'); s.textContent = t(o.label); b.append(s);
+  if (o.sw) { const d = document.createElement('i'); d.className = 'sw'; d.style.setProperty('--sw', o.sw); d.setAttribute('aria-hidden', 'true'); b.append(d); }
+  const name = t(o.label);
+  b.dataset.name = name;
+  if (o.sub) {
+    // costume chip: name plus a small second line listing its items
+    b.classList.add('chip-costume');
+    const wrap = document.createElement('span'); wrap.className = 'chip-t';
+    const n = document.createElement('span'); n.textContent = name;
+    const s = document.createElement('small'); s.textContent = o.sub;
+    wrap.append(n, s); b.append(wrap);
+  } else {
+    const s = document.createElement('span'); s.textContent = name; b.append(s);
+  }
   if (o.locked) { b.disabled = true; const n = document.createElement('small'); n.textContent = t('fin.locked'); b.append(n); }
   return b;
 }
@@ -111,16 +131,22 @@ function group(titleKey, chips) {
 }
 function fillPanel(cat, panel) {
   const kind = KINDS[recipe.kind];
-  if (cat === 'palette') panel.append(group(null, PALETTES[kind].map((p, i) => chip({ field: 'palette', v: i, label: `pal.${kind}.${i}`, sw: p.hex, orig: p.orig }))));
-  else if (cat === 'eyes') {
+  if (cat === 'costume') {
+    const chips = COSTUMES[kind]
+      .filter((c) => Object.values(c.slots).every(ready))
+      .map((c) => chip({ field: 'costume', v: c.id, label: `costume.${kind}.${c.id}`, sub: SLOTS.filter((s) => c.slots[s]).map((s) => t('item.' + c.slots[s])).join(' \u00b7 ') }));
+    chips.push(chip({ field: 'costume', v: '', label: 'costume.none' }));
+    panel.append(group(null, chips));
+  } else if (SLOTS.includes(cat)) {
+    const ids = WARDROBE[kind][cat];
+    panel.append(group(null, ids.map((id, i) => (ready(id) ? chip({ field: cat, v: i, label: 'item.' + id }) : null)).filter(Boolean)));
+  } else if (cat === 'eyes') {
     panel.append(group('eye.group.color', EYE_COLORS.map((c, i) => chip({ field: 'eyeC', v: i, label: 'eye.c.' + i, sw: c }))));
     panel.append(group('eye.group.level', [0, 1, 2].map((i) => chip({ field: 'eyeL', v: i, label: 'eye.l.' + i }))));
   } else if (cat === 'finish') {
     const items = [0, 1, 2].map((i) => chip({ field: 'finish', v: i, label: 'fin.' + i }));
     [3, 4].forEach((i) => items.push(chip({ field: 'finish', v: i, label: 'fin.' + i, locked: true })));
     panel.append(group(null, items));
-  } else if (cat === 'acc') {
-    panel.append(group(null, ACCESSORIES[kind].map((a, i) => (accOk(recipe.kind, i) ? chip({ field: 'accessory', v: i, label: i ? `acc.${kind}.${i}` : 'acc.none' }) : null)).filter(Boolean)));
   } else if (cat === 'mood') {
     panel.append(group(null, [0, 1, 2, 3, 4].map((i) => chip({ field: 'mood', v: i, label: 'mood.' + i }))));
     panel.append(group('emo.try', ['sad', 'celebrate'].map((n) => chip({ emo: n, label: 'emo.' + n }))));
@@ -135,14 +161,16 @@ function fillPanel(cat, panel) {
 function renderDock() {
   const tabs = $('#tabs'), panels = $('#panels');
   tabs.replaceChildren(); panels.replaceChildren();
-  CATS.forEach((c, i) => {
+  const list = tabsFor(recipe.kind);
+  if (!list.some((c) => c.id === activeCat)) activeCat = 'costume';
+  list.forEach((c, i) => {
     const tab = document.createElement('button');
     tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.id = 'tab-' + c.id; tab.dataset.cat = c.id;
     tab.setAttribute('aria-controls', 'panel-' + c.id); tab.style.setProperty('--c', c.color);
     const dot = document.createElement('i'); dot.setAttribute('aria-hidden', 'true');
     const label = document.createElement('span'); label.textContent = t(c.label);
-    const key = document.createElement('kbd'); key.textContent = String(i + 1); key.setAttribute('aria-hidden', 'true');
-    tab.append(dot, label, key);
+    tab.append(dot, label);
+    if (i < 10) { const key = document.createElement('kbd'); key.textContent = keyOfTab(i); key.setAttribute('aria-hidden', 'true'); tab.append(key); }
     tabs.append(tab);
     const panel = document.createElement('div');
     panel.className = 'lab-panel'; panel.id = 'panel-' + c.id; panel.setAttribute('role', 'tabpanel');
@@ -155,18 +183,29 @@ function renderDock() {
 }
 function showTab(id, focus) {
   activeCat = id;
+  const tabsEl = $('#tabs');
   $$('#tabs [data-cat]').forEach((b) => {
     const on = b.dataset.cat === id;
     b.setAttribute('aria-selected', String(on));
-    if (on && focus) b.focus();
+    if (on) {
+      // keep the active tab in view when the row scrolls sideways (narrow screens)
+      const tr = b.getBoundingClientRect(), cr = tabsEl.getBoundingClientRect();
+      if (cr.width > 0) tabsEl.scrollLeft += (tr.left - cr.left) - (cr.width - tr.width) / 2;
+      if (focus) b.focus();
+    }
   });
   $$('.lab-panel').forEach((p) => { p.hidden = p.id !== 'panel-' + id; });
   if (ws && step === 2) setDissect(id === 'dissect', true);
   measureDock();
 }
 function refreshSel() {
-  const cur = { palette: recipe.palette, eyeC: eyeColorOf(recipe.eye), eyeL: eyeLevelOf(recipe.eye), finish: recipe.finish, accessory: recipe.accessory, mood: recipe.mood };
-  $$('#panels .chip[data-field]').forEach((b) => b.setAttribute('aria-pressed', String(cur[b.dataset.field] === Number(b.dataset.v))));
+  const cur = { eyeC: eyeColorOf(recipe.eye), eyeL: eyeLevelOf(recipe.eye), finish: recipe.finish, mood: recipe.mood };
+  for (const s of SLOTS) cur[s] = recipe[s];
+  const outfit = costumeOf(recipe) ?? ''; // '' is "Mix your own"
+  $$('#panels .chip[data-field]').forEach((b) => {
+    const f = b.dataset.field;
+    b.setAttribute('aria-pressed', String(f === 'costume' ? b.dataset.v === outfit : cur[f] === Number(b.dataset.v)));
+  });
   $('#undo').disabled = history.length === 0;
 }
 
@@ -182,11 +221,24 @@ function commit(next) {
   return true;
 }
 function applyChange(field, v) {
+  if (field === 'costume') {
+    if (v === '') return mixYourOwn();
+    return commit(applyCostume(recipe, v));
+  }
   const r = { ...recipe };
   if (field === 'eyeC') r.eye = makeEye(v, eyeLevelOf(recipe.eye));
   else if (field === 'eyeL') r.eye = makeEye(eyeColorOf(recipe.eye), v);
   else r[field] = v;
   return commit(r);
+}
+// "Mix your own": take every item off and open the first slot tab.
+function mixYourOwn() {
+  const r = { ...recipe };
+  for (const s of SLOTS) r[s] = 0;
+  const changed = commit(r);
+  const first = visibleSlots(recipe.kind)[0];
+  if (first) showTab(first, false);
+  return changed;
 }
 function undo() {
   if (!history.length) { announce(t('lab.nothing')); return; }
@@ -197,13 +249,30 @@ function undo() {
 }
 function surpriseMe() {
   if (!ws || step !== 2) return;
-  if (commit(surprise(recipe, Math.random, accOk))) { ws.pulse(); announce(t('lab.shuffled')); }
+  let next = surprise(recipe, Math.random);
+  for (let i = 0; i < 8 && !outfitReady(next); i++) next = surprise(recipe, Math.random); // skip items whose model failed to load
+  if (outfitReady(next) && commit(next)) { ws.pulse(); announce(t('lab.shuffled')); }
 }
+// Arrow keys: the costume tab cycles the three costumes, the slot tabs cycle their items (skipping any that failed to load).
 function arrow(dir) {
   if (activeCat === 'dissect') { setGhost(dir > 0); return; }
-  const field = { palette: 'palette', eyes: 'eye', finish: 'finish', acc: 'accessory', mood: 'mood' }[activeCat];
   sfx.click();
-  commit(cycleField(recipe, field, dir, accOk));
+  if (activeCat === 'costume') {
+    const list = COSTUMES[KINDS[recipe.kind]].filter((c) => Object.values(c.slots).every(ready));
+    if (!list.length) return;
+    const at = list.findIndex((c) => c.id === costumeOf(recipe));
+    const next = at < 0 ? (dir > 0 ? 0 : list.length - 1) : (at + (dir > 0 ? 1 : -1) + list.length) % list.length;
+    commit(applyCostume(recipe, list[next].id));
+    return;
+  }
+  const field = { eyes: 'eye', finish: 'finish', mood: 'mood' }[activeCat] ?? (SLOTS.includes(activeCat) ? activeCat : null);
+  if (!field) return;
+  let r = recipe;
+  for (let i = 0; i < 8; i++) { // a slot has at most 8 entries
+    r = cycleField(r, field, dir);
+    if (!SLOTS.includes(field) || ready(itemId(r, field))) break;
+  }
+  commit(r);
   if (field === 'mood') ws?.emote(MOOD_EMOTION[recipe.mood]);
 }
 
@@ -260,7 +329,7 @@ function chooseKind(k) {
   history.length = 0;
   serial = null; fixedSerial = null;
   recipe = { ...DEFAULT, kind: k };
-  activeCat = 'palette';
+  activeCat = 'costume';
   setBackdrop(k);
   go(2);
   ws.setRecipe(recipe, { animate: true });
@@ -293,15 +362,23 @@ function botInfo(rec) {
   const kind = KINDS[r.kind];
   const { name, tagline } = localName(r, { pre: splitList('name.pre.' + kind), suf: splitList('name.suf.' + kind), tag: splitList('name.tag'), sep: getLang() === 'en' ? ' ' : '' });
   const tier = tierOf(r);
+  const outfit = costumeOf(r);
+  const slotName = (s) => t(s === 'head' && kind === 'pumpkin' ? 'slot.head.pumpkin' : 'slot.' + s);
+  const eyes = t('eye.c.' + eyeColorOf(r.eye)) + ', ' + t('eye.l.' + eyeLevelOf(r.eye));
+  const outfitName = outfit ? t(`costume.${kind}.${outfit}`) : t('costume.none');
+  const worn = wornItems(r).map((w) => [slotName(w.slot), t('item.' + w.id)]);
   const traitsList = [
     [t('claim.kind'), t('build.kind.' + kind)],
-    [t('cat.palette'), t(`pal.${kind}.${r.palette}`)],
-    [t('cat.eyes'), t('eye.c.' + eyeColorOf(r.eye)) + ', ' + t('eye.l.' + eyeLevelOf(r.eye))],
+    [t('claim.outfit'), outfitName],
+    ...worn, // one row per worn item, "slot: item"
+    [t('cat.eyes'), eyes],
     [t('cat.finish'), t('fin.' + r.finish)],
-    [t('cat.acc'), r.accessory && accOk(r.kind, r.accessory) ? t(`acc.${kind}.${r.accessory}`) : t('acc.none')], // a removed model (lantern) reads as none
     [t('cat.mood'), t('mood.' + r.mood)],
   ];
-  return { name, tagline, tier, tierLabel: t('claim.tier.' + tier), traits: traitsList };
+  // Cover card: the short rows, plus chips from the costume name or the worn items (claim.js draws them).
+  const coverTraits = [traitsList[0], [t('cat.eyes'), eyes], [t('cat.finish'), t('fin.' + r.finish)], [t('cat.mood'), t('mood.' + r.mood)]];
+  const chips = outfit ? [outfitName] : worn.map(([, item]) => item);
+  return { name, tagline, tier, tierLabel: t('claim.tier.' + tier), traits: traitsList, coverTraits, chips };
 }
 const serialText = (n) => (n === null || n === undefined ? 'Bot-o-Lantern' : 'Bot-o-Lantern #' + pad4(n));
 
@@ -390,7 +467,7 @@ async function act(a) {
       const info = botInfo(c.recipe);
       const avatar = ws.snapshot(1024);
       const check = await c.checkP;
-      const cv = await drawCover({ avatar, stage: STAGE[c.recipe.kind], serialText: serialText(c.serial), name: info.name, tagline: info.tagline, tier: info.tier, tierLabel: info.tierLabel, traits: info.traits, check, checkLabel: t('claim.check') });
+      const cv = await drawCover({ avatar, stage: STAGE[c.recipe.kind], serialText: serialText(c.serial), name: info.name, tagline: info.tagline, tier: info.tier, tierLabel: info.tierLabel, traits: info.coverTraits, chips: info.chips, check, checkLabel: t('claim.check') });
       report(await savePng(cv, `bot-o-lantern-${tag}-card.png`), t('claim.cover'));
     } else if (a === 'link' || a === 'embed') {
       const text = a === 'link' ? shareUrl(c.recipe, c.serial) : embedSnippet(c.recipe);
@@ -495,7 +572,7 @@ function onBotClick(e) {
   showBubble(double ? 'joke' : contextFor({ emotion: prev, awake: ws.isAwake(), clicks: botClicks }));
 }
 
-// ---------- keyboard: 1-6 categories, arrows cycle options, Space = lever, R = surprise, Z = undo ----------
+// ---------- keyboard: 1-9 and 0 pick tabs, arrows cycle options, Space = lever, R = surprise, Z = undo ----------
 document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || SHARE) return;
   const tag = e.target.tagName;
@@ -508,11 +585,15 @@ document.addEventListener('keydown', (e) => {
   if (step !== 2 || claimed) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && k.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (k >= '1' && k <= '6') { e.preventDefault(); showTab(CATS[Number(k) - 1].id, false); }
+  if ((k >= '1' && k <= '9') || k === '0') {
+    e.preventDefault();
+    const list = tabsFor(recipe.kind), i = k === '0' ? 9 : Number(k) - 1;
+    if (i < list.length) showTab(list[i].id, false);
+  }
   else if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); arrow(k === 'ArrowRight' ? 1 : -1); }
   else if (k === 'r' || k === 'R') { e.preventDefault(); surpriseMe(); }
   else if (k === 'z' || k === 'Z') { e.preventDefault(); undo(); }
-  else if (k === 'Escape' && activeCat === 'dissect') showTab('palette', false);
+  else if (k === 'Escape' && activeCat === 'dissect') showTab('costume', false);
   else if ((k === ' ' || k === 'Spacebar') && tag !== 'BUTTON' && tag !== 'A') { e.preventDefault(); pull(); } // on a focused button, Space keeps its normal meaning
 });
 
@@ -558,6 +639,7 @@ async function boot() {
     zapEl.classList.remove('on'); void zapEl.offsetWidth; zapEl.classList.add('on');
   });
   ws.setLabels($('#dxLayer'));
+  renderDock(); // now that the workshop exists, chips for items whose model failed to load can be left out
 
   // controls
   leverBtn.addEventListener('click', pull);
@@ -565,11 +647,12 @@ async function boot() {
     const b = e.target.closest('.chip');
     if (!b || b.disabled) return;
     if (b.id === 'dxRay') { sfx.click(); setGhost(!ghost); return; }
-    if (b.id === 'dxBack') { sfx.click(); showTab('palette', false); return; }
+    if (b.id === 'dxBack') { sfx.click(); showTab('costume', false); return; }
     if (b.dataset.emo) { sfx.click(); ws.emote(b.dataset.emo); if (e.detail > 0) b.blur(); return; }
     if (!b.dataset.field) return;
     sfx.click();
-    if (applyChange(b.dataset.field, Number(b.dataset.v))) announce(t('lab.changed').replace('{what}', b.querySelector('span').textContent));
+    const v = b.dataset.field === 'costume' ? b.dataset.v : Number(b.dataset.v);
+    if (applyChange(b.dataset.field, v)) announce(t('lab.changed').replace('{what}', b.dataset.name));
     if (b.dataset.field === 'mood') ws.emote(MOOD_EMOTION[Number(b.dataset.v)]); // preview, even when the mood did not change
     if (e.detail > 0) b.blur(); // a mouse click hands Space back to the lever
   });

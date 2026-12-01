@@ -1,9 +1,9 @@
 // Bot-o-Lantern showcase: scroll progress drives one pinned workshop.js scene (camera, lights, bot state).
-// Chapters: 0 hero (lights come on one by one), 1 meet the specimens, 2 make it yours (wake + palettes and finishes),
+// Chapters: 0 hero (lights come on one by one), 1 meet the specimens, 2 make it yours (wake + costumes and finishes),
 // 3 dissect, 4 take it home, 5 rarity, outro. Each character stays whole: no part swapping.
-import { t, applyLang } from './i18n.js?v=13';
-import { createWorkshop } from './workshop.js?v=13';
-import { DEFAULT, makeEye } from './bots.js?v=4';
+import { t, applyLang } from './i18n.js?v=14';
+import { createWorkshop } from './workshop.js?v=14';
+import { DEFAULT, COSTUMES, makeEye, applyCostume } from './bots.js?v=5';
 
 const $ = (s, r = document) => r.querySelector(s);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -19,11 +19,12 @@ const ANCHOR = [0, 0.05, 0.6, 0.5, 0.2, 0.55]; // where a rail click lands insid
 const loader = $('#loader'), gv = $('#gv'), state = $('#s2'), stateText = $('#s2t');
 const rows = [...document.querySelectorAll('#headRows li')];
 const finRows = [...document.querySelectorAll('#finRows li')];
-// Curated looks for chapter 02: palette index (see PALETTES in bots.js), eye (colour * 3 + level) and finish (0 jelly, 1 vinyl, 2 glow).
-const PALETTES = [
-  { palette: 0, eye: makeEye(0, 1), finish: 0 }, // original texture, toxic green eyes, jelly gloss
-  { palette: 2, eye: makeEye(3, 1), finish: 1 }, // berry, ice blue eyes, vinyl matte
-  { palette: 4, eye: makeEye(5, 2), finish: 2 }, // mint, bright candle-white eyes, glow in the dark
+// Curated looks for chapter 02: the pumpkin's three costumes (COSTUMES.pumpkin order), each with eyes (colour * 3 + level)
+// and a finish (0 jelly, 1 vinyl, 2 glow).
+const LOOKS = [
+  { costume: COSTUMES.pumpkin[0].id, eye: makeEye(0, 1), finish: 0 }, // scarecrow, toxic green eyes, jelly gloss
+  { costume: COSTUMES.pumpkin[1].id, eye: makeEye(3, 1), finish: 1 }, // wizard, ice blue eyes, vinyl matte
+  { costume: COSTUMES.pumpkin[2].id, eye: makeEye(5, 2), finish: 2 }, // gentleman, bright candle-white eyes, glow in the dark
 ];
 const mDesk = $('#mDesk'), mStream = $('#mStream');
 
@@ -92,13 +93,16 @@ function sync() {
   document.body.style.setProperty('--sp', clamp(y / maxScroll, 0, 1).toFixed(4));
 
   // 01: each specimen is a whole character: pumpkin, ghost, bat.
-  // 02: the pumpkin cycles three curated looks (palette, eyes, finish). 05 and the closing: gold finish.
+  // 02: the pumpkin cycles its three costumes (with eyes and finish). 05 and the closing: gold finish.
   let kind = 0, pal = 0;
   if (act === 1) { const p = P[1]; kind = p < 0.34 ? 0 : p < 0.67 ? 1 : 2; }
   if (act === 2) { const p = P[2]; pal = p < 0.38 ? 0 : p < 0.7 ? 1 : 2; }
-  const pl = PALETTES[pal];
-  const rec = act >= 5 ? { ...DEFAULT, finish: 3 } : { ...DEFAULT, kind, palette: pl.palette, eye: pl.eye, finish: act === 2 ? pl.finish : 0 };
-  const key = [rec.kind, rec.palette, rec.eye, rec.finish].join(':');
+  const look = LOOKS[pal];
+  let rec;
+  if (act >= 5) rec = { ...DEFAULT, finish: 3 };
+  else if (act === 2) rec = applyCostume({ ...DEFAULT, eye: look.eye, finish: look.finish }, look.costume);
+  else rec = { ...DEFAULT, kind, eye: LOOKS[0].eye, finish: 0 };
+  const key = [rec.kind, rec.eye, rec.finish, rec.head, rec.face, rec.neck, rec.hand, rec.back].join(':');
   if (key !== lastKey) { lastKey = key; ws.setRecipe(rec, { animate: true }); }
   rows.forEach((li, i) => li.classList.toggle('on', act === 1 && i === kind));
   finRows.forEach((li, i) => li.classList.toggle('on', act === 2 && i === pal));
