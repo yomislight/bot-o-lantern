@@ -57,3 +57,9 @@ Appended; earlier entries unchanged.
 - **TRELLIS.2** image-to-3D (MIT) via Hugging Face, applied to those concept images. Output: `tools/asset-pipeline/source/{pumpkin,ghost,bat}_trellis.glb`.
 - **`tools/asset-pipeline/split_bot.py`**: Blender script that splits each TRELLIS.2 output into head, body and held-item parts with sockets. Run headless by Claude Code. Output: `public/models/parts/pumpkin.glb`, `ghost.glb`, `bat.glb`, one GLB per kind (Draco).
 - **Not adopted (earlier experiments)**: a BT-4 costume made through the Blender MCP server, and a procedural sample bot (`tools/asset-pipeline/bot_sample_pumpkin.blend`). Neither ships in `public/`.
+
+## Dated entry: 2026-12-01 (head-only split, Kiro)
+
+Appended; earlier entries unchanged.
+
+- **`tools/asset-pipeline/split_bot.py`** now makes a head-only split: `part_head` and `part_body`. Arms, held items and wings stay in the body. The script change was written by Kiro (kiro-cli, claude-sonnet-5.5) after the old neck-plane cut sliced through the ghost's shoulders and the bat's wings. Claude Code re-ran it headless on `ghost_jelly_trellis.glb` and `bat_jelly_trellis.glb`. Output: `public/models/parts/ghost.glb`, `bat.glb`. `pumpkin.glb` is unchanged.

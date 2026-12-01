@@ -1,12 +1,24 @@
-# Image-to-3D single-mesh bot -> web-ready swappable parts (head / body / arms / held) + sockets.
+# Image-to-3D single-mesh bot -> web-ready HEAD-ONLY split (part_head / part_body) + sockets.
 # Usage: Blender --background --python split_bot.py -- <in.glb> <out.glb> <preview_prefix> <pumpkin|ghost|bat>
 # Coordinates: Blender z up, -y front. extras off/spin are in three.js coords (x right, y up, z front).
 # Sides: "R" = the character's own right = -x (viewer's left when facing the camera), "L" = +x.
-# Parts: head = everything above the neck; body = largest island below the neck (torso + legs, NOT split);
-#   arm_R / arm_L = remaining islands below the neck (side by x sign); held = small island at hand height (socket by x sign).
-#   Feet-zone islands (centroid z < 0.18 or bbox z < 0.05) merge into body. Tiny noise islands merge into the nearest part.
+# Parts (only two meshes): head and body. Arms, held items, wings, shoulder pieces and legs all stay in body.
+#   1. The neck height neck_z is detected from the radius profile (as before).
+#   2. Cut height: start at neck_z and step up by 0.01 (at most 0.15 above). At each height the faces above the cut
+#      are grouped into connected pieces. The head piece is the largest piece whose x-centre is within 0.12 of the
+#      body axis. The lowest cut where the head piece's x width is <= HEAD_MAXW (0.75) wins. This keeps wings and
+#      shoulders (fused to the head at neck_z on the bat) out of the head.
+#   3. Head = the head piece + every other piece above the cut whose bbox lies inside the head bbox grown by 0.02
+#      (eyes, mouth). Every other face goes to body.
+#   4. Neck cap: only boundary edges on the head piece's cut ring (near the cut, inside the head x/y range grown
+#      by 0.02) are filled, on both parts. If the head is its own island (ghost) nothing is filled.
+#   5. socket_head = centre of the head's bottom ring (or of its lowest 3 % of vertices if there is no ring).
+#      socket_hand_R/L = lower ends of the arm islands below the neck, measured before arms merge into body
+#      (bbox estimate if there is no arm island). socket_back from the body.
+#   Island rules below the neck (used for the hand sockets only): feet-zone islands (centroid z < 0.18 or bbox z < 0.05)
+#   are body, hand-height islands are ignored, other islands are arms (side by x sign). Noise islands merge by distance.
 # Env overrides (only if auto-detection prints something wrong): FLIP=1 (rotate 180 about z),
-#   NECK_RANGE="0.30,0.75", ISLAND_MIN=0.015.
+#   NECK_RANGE="0.30,0.75", ISLAND_MIN=0.015, HEAD_CUT=<z> (skip the cut search), HEAD_MAXW=0.75.
 import bpy, bmesh, sys, os, math
 import numpy as np
 from mathutils import Vector, Matrix
@@ -136,12 +148,82 @@ cents = {l: pc[lab == l].mean(0) for l in (BODY, ARM_R, ARM_L, HELD) if (lab == 
 for c in noise:  # merge noise islands into the nearest label by centroid distance
     cc = pc[c].mean(0)
     lab[c] = min(cents, key=lambda l: float(np.linalg.norm(cents[l] - cc)))
-held_socket = None
-if held_x:  # held part takes the hand socket on the side of its largest island
-    held_socket = 'socket_hand_R' if max(held_x)[1] < 0 else 'socket_hand_L'
-    print('HELD socket', held_socket)
-NAMES = ['head', 'body', 'arm_R', 'arm_L', 'held']
-cnt = {NAMES[i]: int((lab == i).sum()) for i in range(5)}
+# Arm islands are only used for the hand sockets: capture their vertices now, before everything merges into body.
+fol = np.repeat(np.arange(nf), lt)  # face index of every loop
+arm_verts = {}
+for nm_, l_ in (('arm_R', ARM_R), ('arm_L', ARM_L)):
+    sel = lab == l_
+    if sel.any():
+        arm_verts[nm_] = co[np.unique(li[sel[fol]])]
+print('ARM islands for sockets', {k: len(v) for k, v in arm_verts.items()})
+
+# ---------- 3b. head-only split: cut height search, head piece, extras ----------
+HEAD_MAXW = float(os.environ.get('HEAD_MAXW', 0.75))
+GROW = 0.02
+CAP_TOL = 0.03  # a ring vertex lies within this of the cut height (faces are cut by centre, so edges straddle it)
+axis_x = float(np.median(pc[comps[0], 0]))  # body axis: median x of the largest island below the neck
+lv = co[li]
+fmn = np.minimum.reduceat(lv, ls, axis=0)  # per-face vertex bbox
+fmx = np.maximum.reduceat(lv, ls, axis=0)
+print('BODY axis x %.3f' % axis_x)
+
+
+def pick_head(cut):
+    above = np.where(z >= cut)[0]
+    if len(above) == 0:
+        return None
+    pieces = []
+    for c in components(above):
+        c = np.array(c)
+        pieces.append((c, fmn[c].min(0), fmx[c].max(0)))
+    cand = [p_ for p_ in pieces if abs((p_[1][0] + p_[2][0]) / 2 - axis_x) <= 0.12]
+    if not cand:
+        return None
+    hp = max(cand, key=lambda p_: len(p_[0]))
+    hmn, hmx = hp[1], hp[2]
+    faces, extra_f, extra_n = [hp[0]], 0, 0
+    for p_ in pieces:
+        if p_ is hp:
+            continue
+        if (p_[1] >= hmn - GROW).all() and (p_[2] <= hmx + GROW).all():
+            faces.append(p_[0]); extra_f += len(p_[0]); extra_n += 1
+    return dict(cut=cut, piece=len(hp[0]), mn=hmn, mx=hmx, w=float(hmx[0] - hmn[0]),
+                faces=np.concatenate(faces), extra_f=extra_f, extra_n=extra_n)
+
+
+if os.environ.get('HEAD_CUT'):
+    cuts = [float(os.environ['HEAD_CUT'])]
+else:
+    cuts = [round(neck_z + 0.01 * k, 4) for k in range(16)]
+head = None
+for cut in cuts:
+    r = pick_head(cut)
+    print('CUT try z=%.3f ->' % cut, 'none' if r is None else 'head piece %d faces width %.3f' % (r['piece'], r['w']))
+    if r is None:
+        continue
+    if head is None or r['w'] < head['w']:
+        head = r
+    if r['w'] <= HEAD_MAXW or len(cuts) == 1:
+        head = r
+        break
+else:
+    if head is not None:
+        print('WARN no cut gave head width <= %.2f; using the narrowest (z=%.3f, width %.3f)' % (HEAD_MAXW, head['cut'], head['w']))
+lab = np.full(nf, BODY)
+head_cut = neck_z
+head_island = False
+if head is not None:
+    head_cut = head['cut']
+    lab[head['faces']] = HEAD
+    isf = lab == HEAD
+    head_island = not np.intersect1d(np.unique(canon[isf[fol]]), np.unique(canon[~isf[fol]])).size
+    print('HEAD cut z=%.3f piece %d faces (+%d faces in %d extra pieces) x[%.3f,%.3f] y[%.3f,%.3f] z[%.3f,%.3f] island=%s' % (
+        head_cut, head['piece'], head['extra_f'], head['extra_n'], head['mn'][0], head['mx'][0],
+        head['mn'][1], head['mx'][1], head['mn'][2], head['mx'][2], head_island))
+else:
+    print('WARN no head piece found above the neck; check NECK_RANGE/FLIP/HEAD_CUT')
+NAMES = ['head', 'body']
+cnt = {NAMES[i]: int((lab == i).sum()) for i in range(2)}
 print('SPLIT faces', cnt)
 if cnt['head'] == 0 or cnt['body'] == 0:
     print('WARN empty head/body; check NECK_RANGE/FLIP')
@@ -164,6 +246,10 @@ cap_mat.use_backface_culling = False
 base_mat = mat if mat else bpy.data.materials.new('base')
 part_obj, part_verts = {}, {}
 total = sum(cnt.values())
+sock_c = neck_c  # socket_head position; replaced by the head's bottom ring centre below
+if head is not None:
+    cap_x = (head['mn'][0] - GROW, head['mx'][0] + GROW)
+    cap_y = (head['mn'][1] - GROW, head['mx'][1] + GROW)
 for i, nm in enumerate(NAMES):
     if cnt[nm] == 0:
         continue
@@ -171,14 +257,25 @@ for i, nm in enumerate(NAMES):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if lab[f.index] != i], context='FACES')
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)  # UVs stay per-loop, so seams survive
+    be = []
+    if head is not None and not head_island:  # ring edges: boundary edges at the cut, inside the head's x/y range
+        be = [e for e in bm.edges if e.is_boundary and all(
+            abs(v.co.z - head_cut) < CAP_TOL and cap_x[0] <= v.co.x <= cap_x[1] and cap_y[0] <= v.co.y <= cap_y[1]
+            for v in e.verts)]
+    if nm == 'head':  # socket_head: centre of the bottom ring, else of the lowest 3 % of vertices
+        if be:
+            rv = np.array([tuple(v.co) for v in {v for e in be for v in e.verts}])
+            sock_c = Vector(((rv[:, 0].min() + rv[:, 0].max()) / 2, (rv[:, 1].min() + rv[:, 1].max()) / 2, rv[:, 2].mean()))
+        else:
+            av = np.array([tuple(v.co) for v in bm.verts])
+            sock_c = Vector(av[av[:, 2] <= np.percentile(av[:, 2], 3)].mean(0))
+        print('SOCKET head', tuple(round(float(q), 3) for q in sock_c), 'ring edges' if be else 'lowest 3% (no ring)', len(be))
     try:
-        if nm in ('head', 'body'):  # fill only boundary edges on the neck cut; every other open edge stays open
-            be = [e for e in bm.edges if e.is_boundary and all(abs(v.co.z - neck_z) < 0.04 for v in e.verts)]
-            if be:
-                r = bmesh.ops.holes_fill(bm, edges=be, sides=0)
-                new = set(bmesh.ops.triangulate(bm, faces=r['faces'])['faces']) | set(r['faces'])
-                for f in new:
-                    if f.is_valid: f.material_index = 1  # dark cap material
+        if be:  # fill only the ring on the cut; every other open edge stays open
+            r = bmesh.ops.holes_fill(bm, edges=be, sides=0)
+            new = set(bmesh.ops.triangulate(bm, faces=r['faces'])['faces']) | set(r['faces'])
+            for f in new:
+                if f.is_valid: f.material_index = 1  # dark cap material
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     except Exception as ex:
         print('WARN neck fill failed for', nm, ex)
@@ -191,7 +288,7 @@ for i, nm in enumerate(NAMES):
     part_verts[nm] = v
     # origin: head at the neck socket, others at bbox centre
     mn, mx = v.min(0), v.max(0); c = (mn + mx) / 2
-    org = neck_c if nm == 'head' else Vector(c)
+    org = sock_c if nm == 'head' else Vector(c)
     m.transform(Matrix.Translation(-org))
     o = bpy.data.objects.new('part_' + nm, m); sc_.objects.link(o); o.location = org
     d = o.modifiers.new('dec', 'DECIMATE'); d.decimate_type = 'COLLAPSE'; d.use_collapse_triangulate = True
@@ -229,7 +326,7 @@ bv = part_verts['body']
 
 
 def hand_pos(nm):
-    v = part_verts.get(nm)
+    v = arm_verts.get(nm)  # arm island vertices captured before the merge into body
     if v is None:  # no arm island: estimate from the body bbox
         sx = 1 if nm.endswith('L') else -1
         return Vector((sx * float(np.percentile(np.abs(bv[:, 0]), 98)), float(bv[:, 1].mean()),
@@ -238,24 +335,21 @@ def hand_pos(nm):
     return Vector(low_.mean(0))
 
 
-sock_head = empty('socket_head', neck_c, body)
+sock_head = empty('socket_head', sock_c, body)
 empty('socket_hand_R', hand_pos('arm_R'), body)
 empty('socket_hand_L', hand_pos('arm_L'), body)
 empty('socket_back', (float(bv[:, 0].mean()), float(np.percentile(bv[:, 1], 99)), float(bv[:, 2].mean())), body)
 if 'head' in part_obj:
     part_obj['head'].parent = sock_head
     part_obj['head'].location = Vector((0, 0, 0))  # head origin == socket, so swapped heads need no offset
-# arms and held stay flat under the scene root (teardown moves each node)
+# the head is parented to socket_head; body is the only other mesh
 
 # ---------- 6. extras (off/spin in three.js coords) ----------
-S = {'head': ('head', 0, (0, 0.35, 0), (0, 0.8, 0)), 'body': ('body', 2, (0, 0.02, 0), (0, 0, 0)),
-     'arm_R': ('arm', 1, (-0.35, 0.05, 0), (0, 0, -0.6)), 'arm_L': ('arm', 1.5, (0.35, 0.05, 0), (0, 0, 0.6)),
-     'held': ('held', 1.2, (0, 0, 0.4), (0, 0, 0))}  # exploded: head up, arms out, held forward
+S = {'head': ('head', 0, (0, 0.35, 0), (0, 0.8, 0)), 'body': ('body', 2, (0, 0.02, 0), (0, 0, 0))}  # exploded: head up
 for nm, o in part_obj.items():
     slot, order, off, spin = S[nm]
     o['kind'] = KIND; o['slot'] = slot; o['order'] = float(order)
     o['off'] = [float(q) for q in off]; o['spin'] = [float(q) for q in spin]
-    if nm == 'held' and held_socket: o['socket'] = held_socket
 
 # ---------- 7. export ----------
 
