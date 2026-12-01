@@ -88,11 +88,17 @@ body[data-mode="landing"] #stage canvas{touch-action:pan-y;cursor:default}
 /* closing */
 .outro{position:relative;pointer-events:none}
 .outro .chap-in{position:relative;height:auto;min-height:100vh;min-height:100dvh;padding-bottom:5vh;grid-template-rows:1fr auto}
-.outro .copy{align-self:end;padding-bottom:10vh;grid-column:8 / span 5;grid-row:1;max-width:none;pointer-events:none}
+.outro .copy{position:relative;z-index:1;align-self:end;padding-bottom:10vh;grid-column:8 / span 5;grid-row:1;max-width:none;pointer-events:none}
 .outro .copy a{pointer-events:auto}
-.land-foot{grid-column:1 / -1;grid-row:2;display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--mute);pointer-events:auto}
-.land-foot a{border-bottom:1px solid var(--line)}
-.land-foot a:hover{color:var(--ink);border-color:var(--ink)}
+.land-foot{position:relative;z-index:1;grid-column:1 / -1;grid-row:2;display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--mute);pointer-events:auto}
+
+/* tablet (761 to 1100 px): the closing copy runs the full width along the bottom over a dark backdrop, and landing.js moves the bot up
+   into the free area (tq in landing.js). Phones get the same through the 760 px block below. */
+@media (min-width:761px) and (max-width:1100px){
+  .outro .chap-in{grid-template-columns:minmax(0,1fr)}
+  .outro .chap-in::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(0deg,rgba(5,3,10,.94) 0,rgba(5,3,10,.82) 38%,rgba(5,3,10,0) 66%)}
+  .outro .copy{grid-column:1 / -1;padding-bottom:6vh}
+}
 
 @media (max-width:1100px){
   .chap-in{padding-left:72px;padding-right:72px}

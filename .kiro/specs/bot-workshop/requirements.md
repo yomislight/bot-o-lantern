@@ -131,6 +131,17 @@ Glossary: **Slot** = one of head, face, neck, hand, back. **Item** = a prop worn
 12. Old build codes (versions 1 and 2) and old check codes SHALL stop working on purpose; THE SYSTEM SHALL open the default bot for them (R4.5).
 13. Property tests SHALL cover: for every kind and costume, `applyCostume` gives a valid recipe and `costumeOf(applyCostume(r, c)) === c`, and every costume item exists in the kind's wardrobe (design property 9); every wardrobe item, costume and visible slot has zh and en copy (design property 10).
 
+## R20 Judging polish (2026-12-01)
+Seven small changes found in a review before judging. Design §20, tasks 1h-1 to 1h-7.
+1. (A) THE claim screen SHALL show, above the action buttons and under the label "As your bot's face" (zh "當作你的 bot 頭像"), a generic chat-window preview: a round avatar taken from the same 2D snapshot canvas as the avatar PNG, the bot's name, a visitor bubble ("hi!") and one reply bubble from the bot's speech lines (R18.2) in the current language. THE preview SHALL NOT use any third-party name, logo or layout, SHALL NOT create a new WebGL program, SHALL re-render on `langchange`, and SHALL fit at 1280x800 and 375 px wide with the action buttons still reachable (the claim panel scrolls if needed).
+2. (B) AT scroll 0 on the landing, THE pumpkin's eyes SHALL read as two lit eyes in the dark scene, with a slow breathing pulse (no pulse under `prefers-reduced-motion`). THE rest of the bot SHALL stay dark until the scroll lights it (landing story, task 15k).
+3. (C) WHEN the lever is pulled (click, drag, Enter or Space) in the lab, THE page SHALL go dark: a full-page night overlay above the CSS background and below the UI SHALL fade in to about 75 % during the charge, flicker in sync with the lightning strike and fade out on wake. THE 3D canvas SHALL NOT be covered. Reduced motion: no flicker, a short fade in and out. Lab only.
+4. (D) ON the landing, THE floating mood icons SHALL stay below the fixed header at every scroll position (checked at 1440x900 in chapter 03 and in the outro).
+5. (E) THE landing SHALL NOT link to `bt4.html` or `play.html`, and SHALL NOT carry the `land.foot.legacy` strings. The two files stay in the repo.
+6. (F) IN dissect mode at 1280x800, label cards SHALL stay clear of the POWER ON button and its hint line. THE mood icon SHALL sit above the tallest worn item (worn-fit box), not at a fixed height above the head.
+7. (G) AT about 800 px wide, THE landing outro heading, eyebrow and call to action SHALL be readable over the 3D scene, as the other chapters are at that width.
+8. No change in this requirement SHALL add a dependency, a font, a shader program after warm-up (`programs +0 since load`) or a third-party brand name.
+
 ## Stretch (in this order)
 - S1 Persona prompt: Workers AI turns the bot's purpose (enum or short validated text, length-capped, plain output) into name, personality and a system-prompt snippet; 4 s timeout, local fallback, no error shown.
 - S2 Wake-up clip: canvas `MediaRecorder` WebM of the wake sequence.

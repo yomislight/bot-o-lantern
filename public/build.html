@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='14' y='3' width='4' height='7' fill='%238cff3a'/%3E%3Cellipse cx='16' cy='19' rx='14' ry='11' fill='%23ff7a1a'/%3E%3Cpath d='M9 15l4 0-2 4zM19 15l4 0-2 4zM10 23q6 4 12 0' fill='%23120a1c' stroke='%23120a1c' stroke-width='1.5'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css?v=36">
-<link rel="stylesheet" href="build.css?v=5">
+<link rel="stylesheet" href="build.css?v=7">
 <link rel="stylesheet" href="dissect.css?v=1">
 <script type="importmap">
 { "imports": {
@@ -33,6 +33,7 @@
     <path d="M0 0L220 220M0 0L120 260M0 0L260 120M0 0L40 280M0 0L280 40M60 0Q50 50 0 60M110 0Q100 100 0 110M170 0Q150 150 0 170"/>
   </svg>
 </div>
+<div class="night" id="night" aria-hidden="true"></div>
 <div id="stage" role="img" data-i18n-aria="build.stage"></div>
 <div class="dx-layer" id="dxLayer" aria-hidden="true"></div>
 <div class="zap" id="zap" aria-hidden="true"></div>
@@ -100,6 +101,16 @@
   <p class="claim-tier"><span data-i18n="claim.tier"></span><b id="claimTier"></b></p>
   <dl class="claim-traits" id="claimTraits"></dl>
   <p class="claim-check" id="claimCheck"></p>
+  <figure class="chat" id="chat">
+    <figcaption class="chat-label" data-i18n="claim.chat.label"></figcaption>
+    <div class="chat-win" role="group" data-i18n-aria="claim.chat.aria">
+      <div class="chat-bar"><canvas class="chat-av" width="96" height="96" aria-hidden="true"></canvas><b class="chat-name" id="chatName"></b><i class="chat-on" aria-hidden="true"></i></div>
+      <div class="chat-msgs">
+        <p class="msg msg-you" data-i18n="claim.chat.hi"></p>
+        <div class="msg-row"><canvas class="chat-av chat-av-sm" width="64" height="64" aria-hidden="true"></canvas><p class="msg msg-bot" id="chatReply"></p></div>
+      </div>
+    </div>
+  </figure>
   <div class="claim-actions">
     <button type="button" class="cbtn" data-act="av512" data-i18n="claim.av512"></button>
     <button type="button" class="cbtn" data-act="av1024" data-i18n="claim.av1024"></button>
@@ -134,6 +145,6 @@
   <div class="lab-panels" id="panels"></div>
 </div>
 
-<script type="module" src="build.js?v=11"></script>
+<script type="module" src="build.js?v=14"></script>
 </body>
 </html>

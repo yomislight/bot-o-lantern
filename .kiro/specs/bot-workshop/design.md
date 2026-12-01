@@ -259,3 +259,47 @@ Added prefixes: `cat.costume|head|face|neck|hand|back`, `slot.*` (including `slo
 9. For every kind and costume, `applyCostume` gives a valid recipe, `costumeOf(applyCostume(r, c)) === c`, and every costume item exists in `WARDROBE[kind]` in the named slot. Taking one item off or adding another breaks the match.
 10. Every item id in `WARDROBE` has `item.<id>` copy in zh and en, every costume has `costume.<kind>.<id>`, every visible slot has `slot.<slot>` and `cat.<slot>`, and no orphan `item.*` or `costume.*` key exists.
 The rarity property (§12 property 2) uses the targets in §19.4.
+
+## 20. Judging polish (2026-12-01)
+Requirement: R20. Seven small changes, no new dependency, font or shader program (`programs +0 since load` holds: every change is DOM, CSS, a uniform write or a 2D canvas draw).
+
+### 20.1 A: chat preview on the claim screen (`build.html`, `build.js`, `claim.js`, `build.css`, `i18n.js`)
+- `build.html`: a `<figure id="chat">` between the check line and `.claim-actions`: label (`claim.chat.label`), then a window with a bar (round avatar canvas, bot name, a small dot), the visitor bubble (`claim.chat.hi`, "hi!") and a reply row (small avatar, `#chatReply`). The look is the lab's own tokens (`--card`, `--bg`, `--ink`, `--line`); no logo, no product name, no copied layout. Keys are `claim.chat.*`, deliberately not under `speech.*`, because the speech test counts exactly 48 keys with that prefix.
+- Avatar: `claim.js` `drawChatAvatar(src, targets, stage)` crops the upper 64 % of the canvas that `ws.snapshot(size)` returns (the one the avatar PNG uses) onto the stage colour. The circle is CSS `border-radius`. `build.js` takes one 160 px snapshot per claim (`snapChatAvatar`, in a `setTimeout 0` after the wake handler, cached on `claimed.chatAv`) and redraws from the cache on `langchange`. The snapshot is the existing direct render path that thumbnails already use, so no program is added.
+- Reply: `speech.encourage.<1 + serial % 12>` in the current language (`renderChat`, called from `renderClaim`, so it re-renders on `langchange`). The index depends on the serial only, so the line does not change when the language does.
+- Fit: the preview is about 130 px high. Wide (>= 901 px) and short (<= 860 px) screens get tighter gaps, which keeps the buttons inside the 696 px panel at 1280x800 (estimate from the CSS, not measured). At <= 900 px the sheet becomes a flex column and `.claim-actions` is `position: sticky; bottom: 0`, so the buttons stay on screen while the sheet scrolls (a sticky grid item cannot leave its own row, hence flex).
+
+### 20.2 B: hero eyes (`workshop.js`, `landing.js`)
+Diagnosis (measured on the linear texels of `pumpkin.glb` texture 0, Claude Code, 2026-12-01): the call `setEyeGlow(1.5)` does reach the shader, so sleep state, blink and the landing code are not the cause. The eyes are a muted khaki yellow, linear about (0.42–0.49, 0.43–0.46, 0.04–0.06), so their luminance is about 0.4, far under the `> 0.9` threshold. Their min(r, g) − b is only 0.38–0.40, under the old ramp. In the hero all lights are off, so the eyes rendered as a black silhouette.
+- Shader: `eyeMask` is now `max(lumMask, uYel * smoothstep(0.26, 0.32, min(r, g) − b − |r − g|))`. `uYel` is 1 for the pumpkin head only. On the same measure, eyes are about 0.35–0.39, lime dots about 0.28 or lower, and orange skin negative (about −0.76). The existing `region` box (front, eye height) still applies. The shader text is identical for every mesh, so it is still one program.
+- `ws.setEyeGlow(v, pulse)`: `pulse` (0..0.5) breathes the glow as `1 + pulse * sin(1.5 t)` (about 4 s a breath); it is ignored under reduced motion. `ws.setBloomBoost(k)` multiplies `bloomPass.strength` (a uniform).
+- `landing.js`: `heroLit = 1 - smooth(0.5, 1, h)`. Not awake: glow `lerp(0.3, 2.3, heroLit)`, pulse `0.22 * heroLit`, bloom boost `1 + 0.8 * heroLit`. So at scroll 0 the eyes are bright and breathing, and they ease back as the lights come on, as before. Awake: all three reset. The body lights (`setLab`) are untouched.
+- Open: tune `2.3`, `0.22` and `0.8` on a real screen. If the eyes are still dim, dump the pumpkin head texture and check the eye texels against the two thresholds.
+
+### 20.3 C: power-on night (`build.html`, `build.css`, `build.js`)
+- `<div id="night">` sits right after `.backdrop` (both `z-index: 0`, so it paints above it), below `#stage` (z 1) and all UI. The 3D canvas is therefore not dimmed.
+- `build.js` listens to the events workshop.js already emits: `phase` (powering) adds `.on` (opacity .75, 0.9 s ease-in, reaching it near the strike at t = 1.0 s), `strike` restarts `.flick` (0.55 s keyframes between .08 and .9), `wake` removes both (0.7 s fade). `body.night-on` turns the header and status text light while the page is dark (it is removed 450 ms after wake).
+- Reduced motion: the CSS sets `.flick { animation: none }` and a 0.2 s transition, and `nightFlicker` returns early.
+
+### 20.4 D: icons below the header (`workshop.js`)
+`clampBelowHeader(sprite, size)` runs for the mood icon and each of the 12 emotion sprites while a scroll view is active (`view`, landing only). It projects the sprite; if its top edge would pass 100 px (84 px under 761 px wide) from the top of the canvas, it moves the sprite down by the missing pixels, converted to world Y. No allocation (two reused vectors).
+
+### 20.5 E: footer (`index.html`, `i18n.js`)
+The `<a href="bt4.html">` and the `land.foot.legacy` pair are removed, and the dead `.land-foot a` rules with them. `bt4.html` and `play.html` stay (they still link to each other).
+
+### 20.6 F: dissect cards and mood icon height (`workshop.js`, `build.js`)
+- `ws.setLabelKeepOut(el)`: in `updateLabels`, a label column whose x-range overlaps `el`'s rect starts below it (or ends above it when `el` is in the lower half). `build.js` passes `#leverWrap`, which holds POWER ON and its hint. Hidden `el` (zero rect) is ignored, so it costs nothing in step 1 and on the claim screen.
+- Mood icon and emotion sprites: the base height is `max(headTop.y, fit.cy + fit.hh / 2)`, where `fit` is the worn-fit box (`wornFit`). So a rain cloud or Zzz over a ghost with a party hat sits above the cone. With nothing worn it equals the old height.
+
+### 20.7 G: tablet outro (`landing.css`, `landing.js`)
+At 761 to 1100 px the outro copy takes the full width at the bottom over a dark gradient (`.outro .chap-in::before`), and `viewGoal` frames the bot higher and smaller for the outro (`cx .5, cy .3, zoom 1.0`, via `tq`). Also fixed: `.outro .copy` and `.land-foot` were not positioned, so the phone gradient (`::after`, positioned) painted over them; both now have `position: relative; z-index: 1`, which fixes the 760 px layout as well.
+
+### 20.8 Versions
+`i18n.js` 15, `workshop.js` 15, `claim.js` 4, `build.js` 12, `build.css` 6 (also linked by companion, verify and embed pages), `landing.js` 10, `landing.css` 4, `companion.js` 5, `embed.js` 11, `verify.js` 8, `robot.js` 37 (its i18n import moved from 6 to 15; no other change).
+
+### 20.9 Not verified
+Authored without a shell or a browser. `node --check`, `cd tests && npm test`, the `?perf=1` programs count and every visual claim above still need a run.
+
+### 20.10 Follow-ups (2026-12-01, from Claude Code screenshots)
+- Icon clamp (`workshop.js`, `clampBelowHeader`): the 84 / 100 px header margin now applies only on the landing (`view`); lab, companion, embed and verify keep each icon's top edge 8 px inside the canvas top, so §20.4 is superseded outside the landing.
+- Claim sheet bar (`build.css`, max-width 900 px): `.claim-actions` extends into the sheet's bottom padding (`--pb`) so it sits flush with the visible sheet edge, with its opaque background and the buttons in the same place.

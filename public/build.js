@@ -1,12 +1,12 @@
 // Bot-o-Lantern lab UI. Step 1: pick a character. Step 2: DIY inside it. Step 3: lever, wake, claim.
 // Scene logic lives in workshop.js. Option changes here only write uniforms and swap material references there.
-import { t, applyLang, getLang } from './i18n.js?v=14';
-import { createWorkshop } from './workshop.js?v=14';
+import { t, applyLang, getLang } from './i18n.js?v=15';
+import { createWorkshop } from './workshop.js?v=17';
 import { MOOD_EMOTION } from './emotion.js?v=2';
-import { contextFor, pickIndex, speechKey } from './speech.js?v=1';
+import { contextFor, pickIndex, speechKey, LINES } from './speech.js?v=1';
 import { companionUrl, COMPANION_W, COMPANION_H, POPUP_FEATURES } from './companion-core.js?v=1';
 import { KINDS, STAGE, SLOTS, WARDROBE, COSTUMES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye, applyCostume, costumeOf, visibleSlots, itemId, wornItems } from './bots.js?v=5';
-import { savePng, copyText, drawCover, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=3';
+import { savePng, copyText, drawCover, drawChatAvatar, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=4';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -355,6 +355,26 @@ function pull() {
   ws.powerOn();
 }
 
+// ---------- power-on night (R20.3): the page goes dark during the charge, flickers on the strike, clears on wake ----------
+// #night sits above the CSS backdrop and below the canvas, so the 3D lightning stays bright. body.night-on lights the header text.
+const nightEl = $('#night');
+let nightT = 0;
+function nightIn() {
+  clearTimeout(nightT);
+  nightEl.classList.remove('flick');
+  document.body.classList.add('night-on');
+  nightEl.classList.add('on');
+}
+function nightFlicker() {
+  if (rmq.matches || !nightEl.classList.contains('on')) return; // reduced motion: fade only
+  nightEl.classList.remove('flick'); void nightEl.offsetWidth; nightEl.classList.add('flick');
+}
+function nightOut() {
+  clearTimeout(nightT);
+  nightEl.classList.remove('flick', 'on');
+  nightT = setTimeout(() => document.body.classList.remove('night-on'), rmq.matches ? 150 : 450);
+}
+
 // ---------- claim screen ----------
 const splitList = (k) => t(k).split('|');
 function botInfo(rec) {
@@ -424,6 +444,23 @@ function renderClaim() {
   });
   $('#embedField').value = embedSnippet(claimed.recipe);
   renderCheck();
+  renderChat();
+}
+
+// Chat preview (R20.1): a generic chat window. Avatar = a crop of the same 2D snapshot the avatar PNG uses (taken once per claim,
+// kept on `claimed.chatAv`), name, a visitor bubble ("hi!") and one reply from the bot's own encourage lines (speech.js), in the
+// current language. The reply index comes from the serial, so it stays the same on a language change.
+function renderChat() {
+  const c = claimed;
+  if (!c) return;
+  $('#chatName').textContent = botInfo(c.recipe).name;
+  $('#chatReply').textContent = t(speechKey('encourage', 1 + ((c.serial ?? 0) % LINES)));
+  if (c.chatAv) drawChatAvatar(c.chatAv, $$('#chat .chat-av'), STAGE[c.recipe.kind]);
+}
+function snapChatAvatar(c) {
+  if (!ws || claimed !== c || c.chatAv) return;
+  try { c.chatAv = ws.snapshot(160); } catch (e) { console.error(e); return; }
+  renderChat();
 }
 
 function say(msg) { $('#claimNote').textContent = msg; announce(msg); }
@@ -439,6 +476,7 @@ function enterClaim(n, rec) {
   syncUI();
   renderClaim(); updateMeta();
   ws.claim(true);
+  setTimeout(() => snapChatAvatar(c), 0); // after the wake handler returns: the snapshot resizes the renderer once and restores it
   const name = $('#claimName');
   name.tabIndex = -1; name.focus({ preventScroll: true });
   const info = botInfo(c.recipe);
@@ -621,12 +659,14 @@ async function boot() {
   ws.events.addEventListener('botclick', onBotClick);
   ws.events.addEventListener('phase', () => {
     powering = true; leverBtn.disabled = true; updateSpec();
+    nightIn();
     setDissect(false, true);
     if (step !== 3) go(3); // the 3D lever can fire from step 2 too
     announce(t('lab.powering'));
   });
   ws.events.addEventListener('wake', () => {
     powering = false; leverBtn.disabled = false;
+    nightOut();
     serial = SHARE ? initial.serial : (fixedSerial ?? claimSerial());
     updateSpec();
     enterClaim(serial, recipe);
@@ -635,10 +675,12 @@ async function boot() {
   ws.events.addEventListener('hop', () => sfx.click());
   ws.events.addEventListener('strike', () => {
     sfx.zap();
+    nightFlicker();
     if (rmq.matches) return;
     zapEl.classList.remove('on'); void zapEl.offsetWidth; zapEl.classList.add('on');
   });
   ws.setLabels($('#dxLayer'));
+  ws.setLabelKeepOut(leverWrap); // dissect cards never sit under POWER ON or its hint (R20.6)
   renderDock(); // now that the workshop exists, chips for items whose model failed to load can be left out
 
   // controls

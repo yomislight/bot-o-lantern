@@ -17,7 +17,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { KINDS, SLOTS, WARDROBE, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf, itemId } from './bots.js?v=5';
-import { t } from './i18n.js?v=14';
+import { t } from './i18n.js?v=15';
 import { createEmotion, POOL, ICONS } from './emotion.js?v=2';
 import { buildItem, preloadItems, itemReady as glbReady, idleStep, hasIdle, FIT, ANCHOR_K } from './wardrobe.js?v=2';
 
@@ -424,10 +424,15 @@ export async function createWorkshop(container, opts = {}) {
 
   // Tint: eye glow (and the gold / holo tint) written into the standard shader. Textures stay, so detail is kept.
   // All five finishes of a mesh share one program (customProgramCacheKey), differing only in uniforms and material flags.
-  function makeVariants(src, bbox, eyes, mode) {
+  // Eye mask: mode 0 meshes glow where the texel is near white (lum > 0.9, linear). The pumpkin's painted eyes are saturated yellow,
+  // whose linear luminance is only about 0.75 to 0.85, so the luminance test alone misses most of them: with the lights off (landing
+  // hero) nothing lit them. uYel (pumpkin head only) adds a second test, "yellow-ness" = min(r, g) - b - |r - g|, measured on the
+  // linear texels of pumpkin.glb texture 0: eyes about 0.35 to 0.39, lime dots about 0.28 or lower, orange skin negative (about -0.76).
+  // The ramp is smoothstep(0.26, 0.32). Same program text for every mesh, only the uniform differs.
+  function makeVariants(src, bbox, eyes, mode, yellow) {
     const baseM = toPhysical(src);
     const bmin = { value: bbox.min.clone() }, bmax = { value: bbox.max.clone() };
-    const useEye = { value: eyes ? 1 : 0 }, modeU = { value: mode };
+    const useEye = { value: eyes ? 1 : 0 }, modeU = { value: mode }, yelU = { value: yellow ? 1 : 0 };
     return FIN.map((F, i) => {
       const m = i === 0 ? baseM : baseM.clone();
       m.clearcoat = F.cc; m.clearcoatRoughness = F.ccr; m.roughness = F.rough; m.metalness = F.metal;
@@ -439,7 +444,7 @@ export async function createWorkshop(container, opts = {}) {
         uMix: { value: own ? F.mix : 0 },
         uEye: shared.uEye, uGlow: shared.uGlow, uBloomGain: GAIN, uEmitOnly: EMIT,
         uBodyGlow: { value: F.glow }, uDim: { value: F.dim },
-        uBoxMin: bmin, uBoxMax: bmax, uUseEye: useEye, uMode: modeU,
+        uBoxMin: bmin, uBoxMax: bmax, uUseEye: useEye, uMode: modeU, uYel: yelU,
       };
       m.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, u);
@@ -447,12 +452,12 @@ export async function createWorkshop(container, opts = {}) {
           .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
           .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nuniform vec3 uMain, uEye, uBoxMin, uBoxMax;\nuniform float uMix, uGlow, uUseEye, uMode, uBodyGlow, uDim, uBloomGain, uEmitOnly;')
+          .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nuniform vec3 uMain, uEye, uBoxMin, uBoxMax;\nuniform float uMix, uGlow, uUseEye, uMode, uBodyGlow, uDim, uBloomGain, uEmitOnly, uYel;')
           .replace('#include <map_fragment>', `#include <map_fragment>
           vec3 nP = (vObjPos - uBoxMin) / max(uBoxMax - uBoxMin, vec3(1e-4));
           float region = smoothstep(0.5, 0.62, nP.z) * smoothstep(0.25, 0.4, nP.y) * (1.0 - smoothstep(0.78, 0.92, nP.y));
           float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-          float eyeMask = region * (1.0 - uMode) * smoothstep(0.9, 0.96, lum) * uUseEye;
+          float eyeMask = region * (1.0 - uMode) * max(smoothstep(0.9, 0.96, lum), uYel * smoothstep(0.26, 0.32, min(diffuseColor.r, diffuseColor.g) - diffuseColor.b - abs(diffuseColor.r - diffuseColor.g))) * uUseEye;
           diffuseColor.rgb = mix(diffuseColor.rgb, uMain * (0.3 + 1.1 * lum), uMix * (1.0 - eyeMask));
           diffuseColor.rgb *= 1.0 - uDim * (1.0 - eyeMask);`)
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);\ntotalEmissiveRadiance += uEye * (uBloomGain * (eyeMask * uGlow * 0.7 + rimF * uMode * uUseEye * uGlow * 0.35) + diffuseColor.rgb * uBodyGlow * (1.0 - eyeMask));')
@@ -516,7 +521,7 @@ export async function createWorkshop(container, opts = {}) {
       o.castShadow = true; o.receiveShadow = true;
       o.geometry.boundingBox || o.geometry.computeBoundingBox();
       const multi = Array.isArray(o.material);
-      const sets = (multi ? o.material : [o.material]).map((m) => makeVariants(m, o.geometry.boundingBox, eyes, mode));
+      const sets = (multi ? o.material : [o.material]).map((m) => makeVariants(m, o.geometry.boundingBox, eyes, mode, eyes && rig.kind === 'pumpkin'));
       o.userData.byFinish = FIN.map((_, f) => (multi ? sets.map((s) => s[f]) : sets[0][f]));
       o.material = o.userData.byFinish[0];
       rig.meshes.push(o);
@@ -674,7 +679,7 @@ export async function createWorkshop(container, opts = {}) {
   let finishIdx = 0, ghostOn = false;
   let xr = 0, xrGoal = 0; // Ghost Vision amount
   let dxCur = 0, dxGoal = 0; // dissect amount
-  let labDirty = false, glowOv = null, stageOn = true, eyeMul = 1, glowBoost = 1, blinkT = -1;
+  let labDirty = false, glowOv = null, glowPulse = 0, bloomK = 1, stageOn = true, eyeMul = 1, glowBoost = 1, blinkT = -1;
   const fit = { cy: 0.5, hh: 1, hw: 0.5 }, fitC = { cy: 0.5, hh: 1, hw: 0.5 }; // goal and eased
   const tweens = []; // part fly-in: slots in `tw` state
   const pops = []; // wardrobe item pops: { obj, t }
@@ -1035,6 +1040,7 @@ export async function createWorkshop(container, opts = {}) {
   // head, body and arms as before, then one label slot per wardrobe slot (shown only when that slot wears an item)
   const PARTS = [['head', 'head'], ['body', 'body'], ['arms', 'armR'], ...SLOTS.map((s) => ['item', s])];
   let lab = null;
+  let keep = null; // element the dissect cards must stay clear of (the lab's POWER ON button and hint), set with setLabelKeepOut()
   function setLabelsDirty() { if (lab) lab.dirty = true; }
   const wornAt = (slot) => (cur && R ? R.wear[slot][cur[slot]] || null : null); // the worn item that has a model, or null
   function labelKey(part, slot) {
@@ -1141,10 +1147,22 @@ export async function createWorkshop(container, opts = {}) {
       let maxW = 0, minAx = 1e9, maxAx = -1e9;
       for (let i = 0; i < list.length; i++) { maxW = Math.max(maxW, list[i].w); minAx = Math.min(minAx, list[i].ax); maxAx = Math.max(maxAx, list[i].ax); }
       const colX = side === 0 ? Math.max(maxW + 10, minAx - padX) : Math.min(W - maxW - 10, maxAx + padX);
-      let y = top;
+      // keep-out element (the lab's POWER ON button and its hint): a column that would overlap it starts below it, or ends above it
+      let sTop = top, sBottom = bottom;
+      if (keep) {
+        const k = keep.getBoundingClientRect();
+        if (k.width > 0 && k.height > 0) {
+          const lx0 = side === 0 ? colX - maxW : colX, lx1 = lx0 + maxW;
+          if (lx1 > k.left - hr.left - 8 && lx0 < k.right - hr.left + 8) {
+            if ((k.top + k.bottom) / 2 - hr.top < (top + bottom) / 2) sTop = Math.max(top, k.bottom - hr.top + 12);
+            else sBottom = Math.min(bottom, k.top - hr.top - 12);
+          }
+        }
+      }
+      let y = sTop;
       for (let i = 0; i < list.length; i++) { list[i].ly = Math.max(list[i].ay - 6, y); y = list[i].ly + list[i].h + 12; }
-      const over = y - 12 - bottom;
-      if (over > 0) for (let i = 0; i < list.length; i++) list[i].ly = Math.max(top, list[i].ly - over);
+      const over = y - 12 - sBottom;
+      if (over > 0) for (let i = 0; i < list.length; i++) list[i].ly = Math.max(sTop, list[i].ly - over);
       for (let i = 0; i < list.length; i++) {
         const it = list[i];
         const x = side === 0 ? colX - it.w : colX;
@@ -1174,6 +1192,25 @@ export async function createWorkshop(container, opts = {}) {
   }
 
   // ---------- loop ----------
+  // Every view: a floating icon (mood, emotion) keeps its top edge inside the canvas.
+  // Landing (`view` is set by the scroll director): the fixed header covers the top, so the edge stays below it (84 px narrow, 100 px wide).
+  // Elsewhere (lab, companion, embed, verify): 8 px inside the canvas top.
+  // Projects the sprite; when its top edge would pass minY from the canvas top, it moves down the missing pixels (converted to world Y).
+  const _cv = new THREE.Vector3(), _cu = new THREE.Vector3();
+  function clampBelowHeader(sp, size) {
+    if (H < 2) return;
+    const minY = view ? (W < 761 ? 84 : 100) : 8; // CSS px
+    camera.updateMatrixWorld();
+    _cv.copy(sp.position).project(camera);
+    if (_cv.z > 1) return;
+    const d = camera.position.distanceTo(sp.position);
+    const pxPerUnit = H / (2 * d * LY.tanH);
+    const topPx = (1 - _cv.y) * 0.5 * H - size * 0.5 * pxPerUnit;
+    if (topPx >= minY) return;
+    _cu.setFromMatrixColumn(camera.matrixWorld, 1);
+    sp.position.y -= (minY - topPx) / pxPerUnit / Math.max(0.3, Math.abs(_cu.y));
+  }
+
   function tick(now) {
     raf = 0;
     if (!alive) return;
@@ -1283,7 +1320,10 @@ export async function createWorkshop(container, opts = {}) {
       }
       // eyes: glow follows intensity level, wake state, mood and emotion; the emotion also shifts the glow colour
       if (!seq) {
-        const g = glowOv !== null ? glowOv : (awake ? 1 : T.sleepGlow) * eyeMul * MC[5] * emoPose.glow * glowBoost;
+        // landing hero: setEyeGlow(v, pulse) pins the glow and breathes it slowly (about 4 s a breath); never under reduced motion
+        const breathe = glowOv !== null && glowPulse > 0 && !rm;
+        const g = glowOv !== null ? glowOv * (breathe ? 1 + glowPulse * Math.sin(time * 1.5) : 1) : (awake ? 1 : T.sleepGlow) * eyeMul * MC[5] * emoPose.glow * glowBoost;
+        if (breathe) busy = true;
         const dg = g - shared.uGlow.value;
         if (Math.abs(dg) > 0.002) { shared.uGlow.value += dg * (1 - Math.exp(-dt * 6)); busy = true; }
         if (blinkT >= 0) { // blink: the painted eyes go dark for 0.14 s, then ease back up with the glow above
@@ -1299,7 +1339,8 @@ export async function createWorkshop(container, opts = {}) {
         if (w && w.idle) { idleStep(w.g, rm ? 0 : time); if (IDLE_ITEMS_KEEP_RENDERING && !rm) busy = true; }
       }
 
-      // mood icon
+      // mood icon. It floats above the tallest thing the bot wears (the worn-fit box `fit`), not at a fixed height over the bare head.
+      const topY = Math.max(R.headTop.y, fit.cy + fit.hh * 0.5);
       const want = MOOD_ICON[mi];
       const fi = 1 - Math.exp(-dt * 10);
       if (want !== iconShown) {
@@ -1315,7 +1356,8 @@ export async function createWorkshop(container, opts = {}) {
       iconSprite.material.opacity = iconA;
       if (iconSprite.visible) {
         const fl = rm ? 0 : Math.sin(phase * 0.7) * R.fit.hh * 0.015;
-        iconSprite.position.y = R.headTop.y + R.fit.hh * 0.12 + fl;
+        iconSprite.position.y = topY + R.fit.hh * 0.12 + fl;
+        clampBelowHeader(iconSprite, R.fit.hh * 0.2);
       }
 
       // emotion icons: pool sprites follow the head (bot-local head top plus the bot's own lift and step)
@@ -1326,9 +1368,10 @@ export async function createWorkshop(container, opts = {}) {
         if (k < 0 || !showFx) { if (sp.visible) sp.visible = false; continue; }
         if (sp.userData.k !== k) { sp.userData.k = k; sp.material.map = fxTex[k]; }
         sp.visible = true;
-        sp.position.set(hz.x + emoFx.x[i] * hh, hz.y + bot.position.y + emoFx.y[i] * hh, hz.z + bot.position.z);
+        sp.position.set(hz.x + emoFx.x[i] * hh, topY + bot.position.y + emoFx.y[i] * hh, hz.z + bot.position.z);
         sp.scale.setScalar(emoFx.s[i] * hh);
         sp.material.opacity = emoFx.a[i];
+        clampBelowHeader(sp, emoFx.s[i] * hh);
       }
 
       // dissect and Ghost Vision
@@ -1546,11 +1589,16 @@ export async function createWorkshop(container, opts = {}) {
     exploded(v) { dxGoal = clamp(v, 0, 1); poke(); },
     get explodedAmount() { return dxCur; },
     setLabels,
+    // dissect cards stay clear of this element (build.js passes the POWER ON wrap); null clears it
+    setLabelKeepOut(el) { keep = el || null; setLabelsDirty(); poke(); },
     // Ghost Vision: v 0..1
     setXray(v) { xrGoal = clamp(v, 0, 1); poke(); },
     // landing page hooks
     setLab(o) { Object.assign(L, o); labDirty = true; poke(); },
-    setEyeGlow(v) { glowOv = v; poke(); },
+    // v: eye glow multiplier (null = automatic). pulse: breathing depth 0..0.5 around v (ignored under reduced motion)
+    setEyeGlow(v, pulse = 0) { glowOv = v; glowPulse = v === null ? 0 : clamp(+pulse || 0, 0, 0.5); poke(); },
+    // landing hero: scales the bloom strength so the lit eyes bleed into the dark (1 = the normal look); a uniform write, no new program
+    setBloomBoost(k) { bloomK = clamp(+k || 1, 1, 3); if (bloomPass) bloomPass.strength = BLOOM.strength * bloomK; poke(); },
     // desktop companion: multiplies the eye glow (night mode) and closes the eyes for a moment
     setGlowBoost(v) { glowBoost = clamp(+v || 1, 0.2, 3); poke(); },
     blink() { if (!seq) { blinkT = 0; poke(); } },

@@ -1,8 +1,8 @@
 // Bot-o-Lantern showcase: scroll progress drives one pinned workshop.js scene (camera, lights, bot state).
 // Chapters: 0 hero (lights come on one by one), 1 meet the specimens, 2 make it yours (wake + costumes and finishes),
 // 3 dissect, 4 take it home, 5 rarity, outro. Each character stays whole: no part swapping.
-import { t, applyLang } from './i18n.js?v=14';
-import { createWorkshop } from './workshop.js?v=14';
+import { t, applyLang } from './i18n.js?v=15';
+import { createWorkshop } from './workshop.js?v=17';
 import { DEFAULT, COSTUMES, makeEye, applyCostume } from './bots.js?v=5';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -11,6 +11,7 @@ const lerp = (a, b, k) => a + (b - a) * k;
 const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 const rmq = matchMedia('(prefers-reduced-motion: reduce)');
 const nq = matchMedia('(max-width: 760px)');
+const tq = matchMedia('(min-width: 761px) and (max-width: 1100px)'); // tablet: the closing copy gets the full width (landing.css)
 
 const chaps = [...document.querySelectorAll('.chap[data-n]')]; // chapters 0..5, each with a pinned frame
 const outro = $('#c6');
@@ -73,7 +74,10 @@ function viewGoal(act, P, narrow) {
       return { az: mock === 'desk' ? 0.3 : -0.3, el: 0.08, ...v };
     }
     case 5: return { az: -(1 - smooth(0, 0.7, p)) * Math.PI * 2.5 + lerp(0.2, -0.2, p), el: 0.1, zoom: lerp(2.4, R(1.15, 1.0), smooth(0, 0.6, p)), cx, cy };
-    default: return { az: 0.5 - ((scrollY - outroTop) / innerHeight) * 0.8, el: 0.1, zoom: R(1.2, 1.05), cx, cy };
+    default: { // outro. Tablet width (761 to 1100 px): the copy runs full width along the bottom, so the bot moves up and shrinks, as on a phone
+      const tab = !narrow && tq.matches;
+      return { az: 0.5 - ((scrollY - outroTop) / innerHeight) * 0.8, el: 0.1, zoom: tab ? 1.0 : R(1.2, 1.05), cx: tab ? 0.5 : cx, cy: tab ? 0.3 : cy };
+    }
   }
 }
 
@@ -112,7 +116,12 @@ function sync() {
   const wantSleep = act < 2 || (act === 2 && P[2] < 0.04);
   if (wantAwake && !ws.isAwake() && !ws.isPowering()) ws.powerOn();
   else if (wantSleep && ws.isAwake() && !ws.isPowering()) ws.sleepNow();
-  ws.setEyeGlow(wantAwake || ws.isAwake() ? null : lerp(1.5, 0.3, smooth(0.5, 1, h)));
+  // Hero eyes (R20.2): at scroll 0 the body is unlit, so the two eyes carry the scene. They glow strongly with a slow breathing pulse
+  // and a little extra bloom, and fade back as the lights come on (the pulse is off under reduced motion, inside workshop.js).
+  const heroLit = 1 - smooth(0.5, 1, h);
+  const eyesAwake = wantAwake || ws.isAwake();
+  ws.setEyeGlow(eyesAwake ? null : lerp(0.3, 2.3, heroLit), eyesAwake ? 0 : 0.22 * heroLit);
+  ws.setBloomBoost(eyesAwake ? 1 : 1 + 0.8 * heroLit);
   renderState();
 
   // 03: dissect, then Ghost Vision (automatic near the end, or whatever the visitor chose)
@@ -180,6 +189,7 @@ async function boot() {
   addEventListener('scroll', req, { passive: true });
   addEventListener('resize', () => { measure(); req(); });
   nq.addEventListener('change', () => { measure(); req(); });
+  tq.addEventListener('change', () => { measure(); req(); });
   rmq.addEventListener('change', req);
   document.fonts?.ready.then(() => { measure(); req(); });
   addEventListener('load', () => { measure(); req(); });

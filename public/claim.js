@@ -76,6 +76,21 @@ export async function copyText(text) {
   } catch { return false; }
 }
 
+// ---------- chat preview avatar (R20.1): a head-and-shoulders crop of the avatar snapshot on the stage colour ----------
+// `src` is the canvas ws.snapshot(size) returns (the one the avatar PNG uses). 2D canvas only; the circle is CSS border-radius.
+export function drawChatAvatar(src, targets, stage) {
+  if (!src || !src.width) return;
+  const n = src.width, side = n * 0.64, sx = (n - side) / 2, sy = n * 0.02;
+  for (const cv of targets) {
+    const c = cv.getContext('2d');
+    if (!c) continue;
+    c.clearRect(0, 0, cv.width, cv.height);
+    c.fillStyle = stage || '#E3D4F7';
+    c.fillRect(0, 0, cv.width, cv.height);
+    c.drawImage(src, sx, sy, side, side, 0, 0, cv.width, cv.height);
+  }
+}
+
 // ---------- cover card: 1200 x 630, the pastel specimen look ----------
 function wrapLines(ctx, text, maxW, maxLines) {
   const words = text.includes(' ') ? text.split(' ') : [...text];

@@ -204,6 +204,10 @@ const BOL = [
   ['claim.link', '複製連結', 'Copy link'], ['claim.embed', '複製嵌入碼', 'Copy embed'],
   ['claim.embedLabel', '嵌入碼（單行）', 'Embed snippet (one line)'],
   ['claim.edit', '回去修改', 'Edit'], ['claim.make', '做一隻自己的', 'Make your own'],
+  // claim: generic chat-window preview (R20.1). Keys are not under speech.* (that prefix is the 48 click lines).
+  ['claim.chat.label', '當作你的 bot 頭像', "As your bot's face"],
+  ['claim.chat.aria', '聊天視窗預覽', 'Chat window preview'],
+  ['claim.chat.hi', '嗨！', 'hi!'],
   ['claim.copied', '已複製', 'Copied'],
   ['claim.copyfail', '無法自動複製，請選取欄位內容後手動複製。', 'Could not copy automatically. Select the field and copy it by hand.'],
   ['claim.saved', '已儲存：{what}', 'Saved: {what}'],
@@ -268,7 +272,6 @@ const BOL = [
   ['land.t.legendary', '金色南瓜、全像幽靈、夜光蝙蝠。', 'Golden pumpkin, holographic ghost, glow-in-the-dark bat.'],
   ['land.end.t', '你的機器人<br>正在黑暗裡等你。', 'Your bot is<br>waiting in the dark.'],
   ['land.foot.a', '原創角色。免費使用，不需註冊。', 'Original characters. Free to use, no account.'],
-  ['land.foot.legacy', 'BT-4，最初的原型', 'BT-4, the first prototype'],
   // dissect: controls, part names, fun spec lines (shared by the landing page and the lab)
   ['dx.btn', '拆開看', 'Dissect'], ['dx.back', '重新組裝', 'Reassemble'], ['dx.xray', '幽靈視覺', 'Ghost Vision'],
   ['dx.live.on', '零件已分開。點機器人即可重新組裝。', 'Parts floated apart. Click the bot to put it back together.'],
