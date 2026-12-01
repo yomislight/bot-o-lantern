@@ -1,4 +1,4 @@
-// Bot-o-Lantern workshop: scene, preloaded characters, finishes, accessories, moods, lever, lightning, wake, dissect.
+// Bot-o-Lantern workshop: scene, preloaded characters, finishes, wardrobe, moods, lever, lightning, wake, dissect.
 // Parts come from public/models/parts/<kind>.glb with nodes part_head, part_body, part_arm_L/R and empties
 // socket_head, socket_hand_R. All three kinds are built once at load. After that nothing is created, compiled or
 // recompiled in the render loop: an option change is a uniform write or a material reference swap.
@@ -11,29 +11,22 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { KINDS, PALETTES, ACCESSORIES, PROCEDURAL, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf } from './bots.js?v=4';
-import { t } from './i18n.js?v=13';
+import { KINDS, SLOTS, WARDROBE, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf, itemId } from './bots.js?v=5';
+import { t } from './i18n.js?v=14';
 import { createEmotion, POOL, ICONS } from './emotion.js?v=2';
+import { buildItem, preloadItems, itemReady as glbReady, idleStep, hasIdle, FIT, ANCHOR_K } from './wardrobe.js?v=2';
 
 const PART_URL = (k) => `models/parts/${k}.glb?v=1`;
-const ACC_URL = (id) => `models/acc/${id}.glb?v=2`;
-// Accessory models that were removed (broken conversion). They are never requested and their option stays hidden.
-// bucket, wings_bat and lantern have no file in public/models/acc (only hat_witch.glb exists), so they are never requested.
-const UNAVAILABLE = new Set(['lantern', 'bucket', 'wings_bat']);
-// GLB accessory ids (everything in the catalogue that is not procedural)
-const ACC_IDS = [...new Set(Object.values(ACCESSORIES).flat().filter((id) => id !== 'none' && !PROCEDURAL.has(id) && !UNAVAILABLE.has(id)))];
-const ACC_SLOT = { wings_bat: 'back', hat_witch: 'head_top', lantern: 'hand', bucket: 'hand' }; // used when the GLB has no extras
-const SLOT_FRAC = { back: 0.55, head_top: 0.42, hand: 0.3 }; // accessory size as a fraction of the bot height, times extras.scale
-const HAT_SINK = { pumpkin: 0.14, ghost: 0.04, bat: 0.04 }; // how far a hat sits into the head bbox top (fraction of head height)
+const ITEM_URL = (id) => `models/acc/${id}.glb?v=2`; // GLB wardrobe items only (hat_witch); every other item is built in wardrobe.js
+const IDLE_ITEMS_KEEP_RENDERING = false; // true: a worn balloon or halo keeps the render loop (and its idle motion) running; false: they move only while something else keeps the loop awake
 // Selective bloom (three.js "selective bloom" pattern). Emissive things sit on layer BLOOM_LAYER. The bloom composer renders the
-// scene with every other mesh swapped to one shared black material (so they still occlude) and non-bloom sprites hidden; bot and
-// accessory shaders output emissive only during that pass (uniform uEmitOnly). A ShaderPass then adds the result to the normal frame.
+// scene with every other mesh swapped to one shared black material (so they still occlude) and non-bloom sprites hidden; bot shaders
+// and hooked wardrobe materials (hookGain) output emissive only during that pass (uniform uEmitOnly). A ShaderPass then adds the result to the normal frame.
 // Threshold is 0 because only emissive pixels are non-black. `gain` multiplies emissive terms (1 = same as snapshots).
 // Tune on a real screen with ?bs=<strength> and ?bg=<gain>.
 const BLOOM = { strength: 0.8, radius: 0.35, threshold: 0, gain: 1 };
@@ -104,7 +97,9 @@ function analyse(kind, gltf) {
   const pos = (n) => { const o = get(n); return o ? new THREE.Vector3().setFromMatrixPosition(o.matrixWorld) : null; };
   const b = box.body;
   const c = b.getCenter(new THREE.Vector3());
-  const sock = { head: pos('socket_head') || new THREE.Vector3(c.x, b.max.y, c.z), handR: pos('socket_hand_R') || new THREE.Vector3(b.max.x, c.y, c.z), back: pos('socket_back'), hat: pos('socket_hat') };
+  // handL is the free hand (+x, the viewer's right; the character faces +z). null when the model has no such empty:
+  // wardrobe anchors then fall back to the body bbox. On ghost and pumpkin the left arm is fused with the body, so it may be an estimate.
+  const sock = { head: pos('socket_head') || new THREE.Vector3(c.x, b.max.y, c.z), handL: pos('socket_hand_L'), handR: pos('socket_hand_R') || new THREE.Vector3(b.max.x, c.y, c.z), back: pos('socket_back'), hat: pos('socket_hat') };
   return { kind, root, p, box, sock };
 }
 
@@ -141,17 +136,13 @@ async function loadKinds(onProgress) {
   const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
   let done = 0;
   const out = [];
-  const accs = {}; // id -> gltf; a missing or broken file just stays absent
-  const accJobs = ACC_IDS.map(async (id) => {
-    try { accs[id] = await loader.loadAsync(ACC_URL(id)); } catch { /* option is hidden */ }
-  });
   await Promise.all([...KINDS.map(async (k, i) => {
     const g = await loader.loadAsync(PART_URL(k));
     out[i] = analyse(k, g);
     onProgress?.(++done / KINDS.length);
-  }), ...accJobs]);
+  }), preloadItems(loader, ITEM_URL)]); // a GLB item that fails to load stays absent: itemReady(id) is false
   draco.dispose();
-  return { kdata: out, accs };
+  return { kdata: out };
 }
 
 function toPhysical(src) {
@@ -173,7 +164,7 @@ export async function createWorkshop(container, opts = {}) {
   if (qs.get('bs') && Number.isFinite(+qs.get('bs'))) BLOOM.strength = +qs.get('bs');
   if (qs.get('bg') && Number.isFinite(+qs.get('bg'))) BLOOM.gain = +qs.get('bg');
   const EMIT = { value: 0 }; // 1 only while the bloom pass renders: shaders output emissive light alone
-  const { kdata, accs } = await loadKinds((p) => onProgress?.(p * 0.7));
+  const { kdata } = await loadKinds((p) => onProgress?.(p * 0.7));
   const GAIN = { value: BLOOM_ON ? BLOOM.gain : 1 }; // emissive multiplier shared by every hooked material (1 for snapshots)
   const rmq = window.matchMedia('(prefers-reduced-motion: reduce)');
   const reduced = () => rmq.matches;
@@ -377,13 +368,6 @@ export async function createWorkshop(container, opts = {}) {
   const iconSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: iconTex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
   iconSprite.visible = false; iconSprite.raycast = () => {};
   scene.add(iconSprite);
-  const starTex = canvasTex(64, 64, (c, w, h) => {
-    const g = c.createRadialGradient(32, 32, 0, 32, 32, 30);
-    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#fff';
-    c.beginPath(); c.moveTo(32, 2); c.lineTo(36, 28); c.lineTo(62, 32); c.lineTo(36, 36); c.lineTo(32, 62); c.lineTo(28, 36); c.lineTo(2, 32); c.lineTo(28, 28); c.closePath(); c.fill();
-  });
 
   // ---------- emotion: pure state machine (emotion.js) + a pool of sprites that show its icons ----------
   // Icons are 128 px canvas textures, one per ICONS entry. The 12 pool sprites only swap `map` and write position, scale and
@@ -429,7 +413,7 @@ export async function createWorkshop(container, opts = {}) {
   // ---------- characters: all three are built now and only shown or hidden afterwards ----------
   const bot = new THREE.Group();
   scene.add(bot);
-  const shared = { uMain: { value: new THREE.Color('#ffffff') }, uMix: { value: 0 }, uHMain: { value: new THREE.Color('#ffffff') }, uHMix: { value: 0 }, uEye: { value: new THREE.Color(EYE_COLORS[0]) }, uGlow: { value: T.sleepGlow } };
+  const shared = { uEye: { value: new THREE.Color(EYE_COLORS[0]) }, uGlow: { value: T.sleepGlow } };
   const envGold = (() => {
     const s = new THREE.Scene();
     s.background = new THREE.Color(0x1a0d02);
@@ -438,7 +422,7 @@ export async function createWorkshop(container, opts = {}) {
     return pmrem.fromScene(s, 0.03).texture;
   })();
 
-  // Tint: palette colour + eye glow written into the standard shader. Textures stay, so detail is kept.
+  // Tint: eye glow (and the gold / holo tint) written into the standard shader. Textures stay, so detail is kept.
   // All five finishes of a mesh share one program (customProgramCacheKey), differing only in uniforms and material flags.
   function makeVariants(src, bbox, eyes, mode) {
     const baseM = toPhysical(src);
@@ -451,8 +435,8 @@ export async function createWorkshop(container, opts = {}) {
       m.iridescence = F.irid ? 1 : 0; m.iridescenceIOR = 1.6; m.iridescenceThicknessRange = [180, 760];
       const own = !!F.main;
       const u = {
-        uMain: own ? { value: new THREE.Color(F.main) } : eyes ? shared.uHMain : shared.uMain, // `eyes` marks the head slot: it has its own (default off) palette tint
-        uMix: own ? { value: F.mix } : eyes ? shared.uHMix : shared.uMix,
+        uMain: { value: new THREE.Color(own ? F.main : '#ffffff') }, // only gold and holo tint; finishes 0 to 2 show the original texture (uMix 0)
+        uMix: { value: own ? F.mix : 0 },
         uEye: shared.uEye, uGlow: shared.uGlow, uBloomGain: GAIN, uEmitOnly: EMIT,
         uBodyGlow: { value: F.glow }, uDim: { value: F.dim },
         uBoxMin: bmin, uBoxMax: bmax, uUseEye: useEye, uMode: modeU,
@@ -488,15 +472,7 @@ export async function createWorkshop(container, opts = {}) {
   });
   const orbGeo = new THREE.SphereGeometry(1, 20, 14);
 
-  // accessory materials (shared, compiled in the warm-up pass)
-  const std = (o) => new THREE.MeshStandardMaterial(o);
-  const AM = {
-    leaf: std({ color: 0x3fbf6e, roughness: 0.5 }),
-    pink: std({ color: 0xff7eb6, roughness: 0.45 }),
-    white: std({ color: 0xffffff, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.12 }),
-  };
-
-  // Every other standard material (props, GLB accessories) gets the same emissive gain as the bot shader, so bloom sees it.
+  // Every wardrobe material (wardrobe.js) and the GLB hat gets the same emissive gain as the bot shader, so bloom sees it.
   function hookGain(m) {
     if (!m || !m.isMeshStandardMaterial || m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return;
     m.onBeforeCompile = (sh) => {
@@ -558,94 +534,66 @@ export async function createWorkshop(container, opts = {}) {
     slot.has = nodes.some(Boolean);
   }
 
-  // ----- accessories: procedural props per kind, attached to the head or body wrap so dissect carries them along -----
-  function buildAccessories(rig, kd) {
-    const hb = kd.box.head, bb = kd.box.body;
-    const hs = hb.getSize(V3()), hc = hb.getCenter(V3());
-    const bs = bb.getSize(V3()), bc = bb.getCenter(V3());
-    const top = hb.max.y;
-    const mesh = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; return m; };
-    const holder = (slot) => { const g = new THREE.Group(); g.visible = false; rig.slots[slot].wrap.add(g); return g; };
-    const obj = (slot, g) => ({ g, slot });
-    const acc = ACCESSORIES[kd.kind].map(() => null);
-    const k = kd.kind;
-    if (k === 'pumpkin') {
-      // leaf crown: six leaves in a ring around the top, merged into one draw call
-      const g = holder('head');
-      const Ls = Math.min(hs.x, hs.z) * 0.2, ringR = Math.min(hs.x, hs.z) * 0.3, N = 6;
-      const o = new THREE.Object3D(); o.rotation.order = 'YXZ';
-      const parts = [];
-      for (let i = 0; i < N; i++) {
-        const a = (i / N) * Math.PI * 2;
-        const geo = new THREE.SphereGeometry(1, 10, 6);
-        geo.scale(0.4, 0.09, 1); geo.translate(0, 0, 0.95); geo.scale(Ls, Ls, Ls);
-        o.position.set(hc.x + Math.sin(a) * ringR, top - hs.y * 0.03, hc.z + Math.cos(a) * ringR);
-        o.rotation.set(-0.55, a, 0);
-        o.updateMatrix(); geo.applyMatrix4(o.matrix);
-        parts.push(geo);
-      }
-      g.add(mesh(mergeGeometries(parts), AM.leaf));
-      parts.forEach((p) => p.dispose());
-      acc[1] = obj('head', g);
-    } else if (k === 'ghost') {
-      // bow
-      const g = holder('head'), w = hs.x;
-      g.position.set(hc.x + w * 0.2, top - hs.y * 0.08, hc.z + hs.z * 0.1);
-      g.rotation.z = -0.35;
-      const wingR = new THREE.ConeGeometry(w * 0.1, w * 0.22, 14); wingR.rotateZ(Math.PI / 2); wingR.translate(w * 0.11, 0, 0);
-      const wingL = new THREE.ConeGeometry(w * 0.1, w * 0.22, 14); wingL.rotateZ(-Math.PI / 2); wingL.translate(-w * 0.11, 0, 0);
-      g.add(mesh(mergeGeometries([wingR, wingL]), AM.pink), mesh(new THREE.SphereGeometry(w * 0.04, 12, 10), AM.pink));
-      wingR.dispose(); wingL.dispose();
-      acc[1] = obj('head', g);
-    } else {
-      // fang glint: two small fangs at the mouth and a twinkle
-      const f = holder('head');
-      const my = hb.min.y + hs.y * 0.3, mz = hb.max.z - hs.z * 0.12;
-      [-1, 1].forEach((sx) => { const fg = mesh(new THREE.ConeGeometry(hs.x * 0.025, hs.y * 0.075, 8), AM.white, hc.x + sx * hs.x * 0.09, my, mz); fg.rotation.x = Math.PI; f.add(fg); });
-      const star = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-      star.position.set(hc.x - hs.x * 0.09, my - hs.y * 0.04, mz + hs.z * 0.03); star.scale.setScalar(hs.x * 0.14); star.raycast = () => {};
-      f.add(star);
-      rig.glint = star; rig.glintBase = hs.x * 0.14;
-      acc[2] = obj('head', f);
-    }
-    // GLB accessories: normalised to max dimension 1, origin at the attach point, extras { slot, scale }.
-    // Size = bot height * SLOT_FRAC[slot] * extras.scale. A missing file leaves acc[i] null, and the option is hidden.
-    const botH = Math.max(0.05, Math.max(bb.max.y, hb.max.y) - Math.min(bb.min.y, hb.min.y));
-    ACCESSORIES[k].forEach((id, i) => {
-      if (i === 0 || PROCEDURAL.has(id) || !accs[id]) return;
-      const gl = accs[id];
-      let meta = null;
-      gl.scene.traverse((o) => { if (!meta && o.userData && o.userData.slot) meta = o.userData; });
-      const slotName = meta && SLOT_FRAC[meta.slot] ? meta.slot : ACC_SLOT[id] || 'head_top';
-      const mul = meta && Number(meta.scale) > 0 ? Number(meta.scale) : 1;
-      const at = V3();
-      if (slotName === 'back') {
-        if (kd.sock.back) at.copy(kd.sock.back); else at.set(bc.x, bb.min.y + bs.y * 0.62, bb.min.z + bs.z * 0.12);
-      } else if (slotName === 'hand') {
-        at.copy(kd.sock.handR);
-      } else if (kd.sock.hat) at.copy(kd.sock.hat);
-      else {
-        // seat the brim on the head's real top surface (raycast at load); the bbox top is only the fallback
-        const sy = headSurfaceY(kd);
-        at.set(hc.x, sy !== null ? sy - hs.y * 0.01 : top - hs.y * (HAT_SINK[k] ?? 0.05), hc.z);
-      }
-      const g = holder(slotName === 'head_top' ? 'head' : 'body');
-      g.position.copy(at);
-      const model = gl.scene.clone(true);
-      model.scale.setScalar(botH * SLOT_FRAC[slotName] * mul);
-      model.traverse((o) => {
-        if (!o.isMesh) return;
-        o.castShadow = true; o.receiveShadow = true;
-        (Array.isArray(o.material) ? o.material : [o.material]).forEach(hookGain);
+  // ----- wardrobe: every item of the kind is built once (hidden) and parented to the head or body wrap, so emotions and dissect
+  // carry it. Shapes live in wardrobe.js; where each item goes is FIT[kind][id] (anchor + fractions of the anchor part's height). -----
+  const warnedSock = new Set();
+  function anchorsOf(kd) {
+    const hb = kd.box.head, bb = kd.box.body, sk = kd.sock, K = ANCHOR_K;
+    const hs = hb.getSize(V3()), hc = hb.getCenter(V3()), bs = bb.getSize(V3()), bc = bb.getCenter(V3());
+    const noSock = (n) => { if (!warnedSock.has(kd.kind + n)) { warnedSock.add(kd.kind + n); console.warn(`[wardrobe] ${kd.kind}: no ${n} in the model, using a bounding-box estimate`); } };
+    const A = (x, y, z, h) => ({ p: new THREE.Vector3(x, y, z), h });
+    const sy = headSurfaceY(kd); // real top surface of the head mesh; the bbox top is only the fallback
+    const handL = sk.handL || (noSock('socket_hand_L'), new THREE.Vector3(bb.max.x, bc.y, bc.z));
+    const back = sk.back || (noSock('socket_back'), new THREE.Vector3(bc.x, bb.min.y + bs.y * 0.62, bb.min.z + bs.z * 0.12));
+    return {
+      top: sk.hat ? A(sk.hat.x, sk.hat.y, sk.hat.z, hs.y) : A(hc.x, (sy ?? hb.max.y) - hs.y * K.topSink, hc.z, hs.y),
+      hatTip: A(hc.x, hb.min.y + hs.y * K.hatTipY, hc.z, hs.y),
+      hatBrim: A(hc.x, hb.min.y + hs.y * K.hatBrimY, hc.z, hs.y),
+      face: A(hc.x, hb.min.y + hs.y * (K.faceY[kd.kind] ?? 0.42), hb.max.z, hs.y),
+      neckC: A(sk.head.x, sk.head.y, sk.head.z, bs.y),
+      neck: A(sk.head.x, sk.head.y, sk.head.z + bs.z * K.neckFront, bs.y),
+      handL: A(handL.x, handL.y, handL.z, bs.y),
+      back: A(back.x, back.y, back.z - bs.z * K.backPush, bs.y),
+    };
+  }
+  function buildWardrobe(rig, kd) {
+    rig.anchors = anchorsOf(kd);
+    rig.wear = {}; // slot -> array parallel to WARDROBE[kind][slot]: null for 'none' or an item that has no model
+    for (const s of SLOTS) {
+      rig.wear[s] = WARDROBE[kd.kind][s].map((id, i) => {
+        const f = FIT[kd.kind]?.[id], a = f && rig.anchors[f.anchor];
+        const g = i && a ? buildItem(id, kd.kind) : null;
+        if (!g || !glbReady(id)) return null;
+        const holder = new THREE.Group();
+        holder.position.set(a.p.x + f.pos[0] * a.h, a.p.y + f.pos[1] * a.h, a.p.z + f.pos[2] * a.h);
+        holder.rotation.set(f.rot[0], f.rot[1], f.rot[2]);
+        holder.scale.setScalar(f.scale * a.h);
+        holder.visible = false;
+        holder.add(g);
+        rig.slots[s === 'head' || s === 'face' ? 'head' : 'body'].wrap.add(holder);
+        return { id, slot: s, holder, g, idle: hasIdle(g), anchor: null };
       });
-      g.add(model);
-      acc[i] = obj(slotName === 'head_top' ? 'head' : 'body', g);
-    });
-    rig.acc = acc;
+    }
+  }
+
+  // Camera fit that includes what is worn: the bare box united with the boxes of the worn items (same rules as the bare fit).
+  // An item part below the bare box's bottom is ignored. Returns a fresh plain object; called on recipe change and snapshots only.
+  const _wb = new THREE.Box3();
+  function wornFit(rig, rec) {
+    if (!rig.bareBox) return { ...rig.fit };
+    const u = rig.bareBox.clone();
+    for (const s of SLOTS) {
+      const w = rig.wear[s][rec[s]];
+      if (!w || !w.box || w.box.max.y <= u.min.y) continue;
+      _wb.copy(w.box); _wb.min.y = Math.max(_wb.min.y, rig.bareBox.min.y);
+      u.union(_wb);
+    }
+    const sz = u.getSize(V3());
+    return { cy: (u.min.y + u.max.y) / 2, hh: Math.max(0.3, sz.y), hw: Math.max(0.3, Math.abs(u.min.x), Math.abs(u.max.x)) };
   }
 
   function buildRig(kd, idx) {
-    const rig = { idx, kind: kd.kind, kd, group: new THREE.Group(), slots: null, meshes: [], acc: [null, null, null], fit: { cy: 0.5, hh: 1, hw: 0.5 }, headTop: V3(), orbs: [], hit: null, glint: null, glintBase: 1 };
+    const rig = { idx, kind: kd.kind, kd, group: new THREE.Group(), slots: null, meshes: [], wear: null, anchors: null, fitBare: null, bareBox: null, fit: { cy: 0.5, hh: 1, hw: 0.5 }, headTop: V3(), orbs: [], hit: null };
     rig.group.visible = false;
     bot.add(rig.group);
     rig.slots = { body: makeSlot(rig), armL: makeSlot(rig), armR: makeSlot(rig), head: makeSlot(rig) };
@@ -659,7 +607,7 @@ export async function createWorkshop(container, opts = {}) {
     mountSlot(rig, rig.slots.armR, [kd.p.armR], G, V3(), false, 0);
     mountSlot(rig, rig.slots.head, [kd.p.head], G, kd.sock.head.clone().applyMatrix4(G), true, EYE_MODE[kd.kind] ?? 0);
 
-    // measure the bare bot first (bot is at the origin, no pose applied yet); accessories are added afterwards so they never count
+    // measure the bare bot first (bot is at the origin, no pose applied yet); wardrobe items are added afterwards so they never count
     scene.updateMatrixWorld(true);
     const fb = new THREE.Box3();
     Object.values(rig.slots).forEach((s) => {
@@ -671,6 +619,8 @@ export async function createWorkshop(container, opts = {}) {
     const sz = fb.getSize(V3());
     const ok = !fb.isEmpty() && [fb.min, fb.max].every((v) => Number.isFinite(v.x + v.y + v.z)) && sz.y > 0.05 && sz.y < 8 && sz.x < 8;
     if (ok) Object.assign(rig.fit, { cy: (fb.min.y + fb.max.y) / 2, hh: Math.max(0.3, sz.y), hw: Math.max(0.3, Math.abs(fb.min.x), Math.abs(fb.max.x)) });
+    rig.fitBare = { ...rig.fit }; // the bare bot's fit; rig.fit stays bare (click target, lever, labels), the camera uses wornFit()
+    rig.bareBox = ok ? fb.clone() : null;
     const hs = rig.slots.head;
     rig.headTop.set(hs.center.x, hs.center.y + hs.size.y * 0.5, hs.center.z);
     // arms swing from the shoulder (emotion poses): pivot at the top of each arm, `sd` = which way is outward
@@ -683,10 +633,14 @@ export async function createWorkshop(container, opts = {}) {
       s.anim.position.copy(s.pivot);
       s.sd = Math.abs(s.center.x - bodyX) > 0.01 ? Math.sign(s.center.x - bodyX) : (i ? 1 : -1);
     });
-    // where each accessory sits (bot-local), so its dissect label can point at it
-    buildAccessories(rig, kd);
+    // where each worn item sits (bot-local), so its dissect label can point at it
+    buildWardrobe(rig, kd);
     scene.updateMatrixWorld(true);
-    rig.acc.forEach((a) => { if (a) a.anchor = new THREE.Box3().setFromObject(a.g).getCenter(V3()); });
+    SLOTS.forEach((s) => rig.wear[s].forEach((w) => { // bot-local boxes at rest (Box3.setFromObject ignores `visible`, so the hidden holders measure fine)
+      if (!w) return;
+      w.box = new THREE.Box3().setFromObject(w.holder);
+      w.anchor = w.box.getCenter(V3());
+    }));
     // click target: one invisible box around the whole bot (raycast ignores `visible`, and it has 12 triangles)
     const hitM = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
     hitM.visible = false;
@@ -723,7 +677,7 @@ export async function createWorkshop(container, opts = {}) {
   let labDirty = false, glowOv = null, stageOn = true, eyeMul = 1, glowBoost = 1, blinkT = -1;
   const fit = { cy: 0.5, hh: 1, hw: 0.5 }, fitC = { cy: 0.5, hh: 1, hw: 0.5 }; // goal and eased
   const tweens = []; // part fly-in: slots in `tw` state
-  const pops = []; // accessory pops: { obj, t }
+  const pops = []; // wardrobe item pops: { obj, t }
   let time = 0, phase = 0, raf = 0, alive = true, running = false, paused = false, lastActive = 0, camDirty = true;
   let yaw = 0, pitch = 0, stepK = 0, stepGoal = 0, popT = 1;
   let hopY = 0, hopV = 0, landK = 0, flashT = 1, iconA = 0, iconShown = -1;
@@ -790,14 +744,6 @@ export async function createWorkshop(container, opts = {}) {
     const anim = animate && !reduced();
     const kindCh = !prev || prev.kind !== r.kind;
     if (kindCh) switchRig(r.kind, anim && !!prev);
-    if (kindCh || prev.palette !== r.palette) {
-      const p = PALETTES[KINDS[r.kind]][r.palette];
-      shared.uMain.value.set(p.hex);
-      shared.uMix.value = p.orig ? 0 : 0.85;
-      // head: untouched unless the palette asks for a gentle tint of its own
-      shared.uHMain.value.set(p.head ? p.head.hex : p.hex);
-      shared.uHMix.value = p.head && !p.orig ? (p.head.mix ?? 0.3) : 0;
-    }
     if (kindCh || prev.eye !== r.eye) {
       shared.uEye.value.set(EYE_COLORS[eyeColorOf(r.eye)]);
       eyeBase.copy(shared.uEye.value);
@@ -805,11 +751,18 @@ export async function createWorkshop(container, opts = {}) {
       for (let i = 0; i < rigs.length; i++) rigs[i].orbs[1].m.material.color.set(EYE_COLORS[eyeColorOf(r.eye)]);
     }
     if (kindCh || prev.finish !== r.finish) { finishIdx = r.finish; applyMaterials(); }
-    if (kindCh || prev.accessory !== r.accessory) {
-      for (let i = 0; i < R.acc.length; i++) { const a = R.acc[i]; if (a) a.g.visible = i === r.accessory; }
-      const a = R.acc[r.accessory];
-      if (a && anim && prev && !kindCh) { a.g.scale.setScalar(0.6); pops.push({ obj: a.g, t: 0 }); emit('stitch'); }
-      else if (a) a.g.scale.setScalar(1);
+    if (kindCh || SLOTS.some((s) => prev[s] !== r[s])) {
+      let popped = false;
+      for (const s of SLOTS) {
+        const list = R.wear[s];
+        for (let i = 1; i < list.length; i++) if (list[i]) list[i].holder.visible = i === r[s];
+        const w = list[r[s]];
+        if (!w) continue;
+        if (anim && prev && !kindCh && prev[s] !== r[s]) { w.g.scale.setScalar(0.6); pops.push({ obj: w.g, t: 0 }); popped = true; }
+        else w.g.scale.setScalar(1);
+      }
+      if (popped) emit('stitch');
+      Object.assign(fit, wornFit(R, r)); // the camera eases (fitC follows fit) to include what is worn
       setLabelsDirty();
     }
     if (kindCh || prev.finish !== r.finish) setLabelsDirty();
@@ -1079,17 +1032,19 @@ export async function createWorkshop(container, opts = {}) {
   }
 
   // ---------- dissect labels: leader lines + annotations, copy from i18n (dx.*) ----------
-  const PARTS = [['head', 'head'], ['body', 'body'], ['arms', 'armR'], ['acc', 'head']];
+  // head, body and arms as before, then one label slot per wardrobe slot (shown only when that slot wears an item)
+  const PARTS = [['head', 'head'], ['body', 'body'], ['arms', 'armR'], ...SLOTS.map((s) => ['item', s])];
   let lab = null;
   function setLabelsDirty() { if (lab) lab.dirty = true; }
-  function labelKey(part) {
+  const wornAt = (slot) => (cur && R ? R.wear[slot][cur[slot]] || null : null); // the worn item that has a model, or null
+  function labelKey(part, slot) {
     if (!cur || !R) return null;
     const k = KINDS[cur.kind], f = cur.finish;
     const tag = f === 3 ? 'gold' : f === 4 ? 'holo' : k;
     if (part === 'head') return 'dx.spec.head.' + tag;
     if (part === 'body') return 'dx.spec.body.' + tag;
     if (part === 'arms') return R.slots.armL.has || R.slots.armR.has ? 'dx.spec.arms.' + tag : null;
-    if (part === 'acc') return cur.accessory > 0 && R.acc[cur.accessory] ? `dx.spec.acc.${k}.${cur.accessory}` : null; // no model, no label
+    if (part === 'item') return wornAt(slot) ? 'dx.spec.item' : null;
     return null;
   }
   function fillLabels() {
@@ -1097,14 +1052,19 @@ export async function createWorkshop(container, opts = {}) {
     let n = 0;
     for (let i = 0; i < lab.items.length; i++) {
       const it = lab.items[i];
-      const k = labelKey(it.part);
+      const k = labelKey(it.part, it.slotKey);
       it.on = !!k;
       it.el.style.display = k ? '' : 'none';
       if (!k) continue;
       n += 1;
       it.no.textContent = String(n).padStart(2, '0');
-      it.name.textContent = t('dx.part.' + it.part);
-      it.spec.textContent = t(k);
+      if (it.part === 'item') {
+        it.name.textContent = t(it.slotKey === 'head' && cur.kind === 0 ? 'slot.head.pumpkin' : 'slot.' + it.slotKey);
+        it.spec.textContent = t(k).replace('{item}', t('item.' + wornAt(it.slotKey).id));
+      } else {
+        it.name.textContent = t('dx.part.' + it.part);
+        it.spec.textContent = t(k);
+      }
     }
     lab.dirty = true;
   }
@@ -1153,10 +1113,10 @@ export async function createWorkshop(container, opts = {}) {
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (!it.on) { it.el.style.opacity = '0'; it.path.setAttribute('d', ''); it.dot.setAttribute('r', '0'); continue; }
-      if (it.part === 'acc') {
-        const ao = R.acc[cur.accessory];
+      if (it.part === 'item') {
+        const ao = wornAt(it.slotKey);
         if (!ao) continue;
-        _lv.copy(ao.anchor).add(R.slots[ao.slot].outer.position).applyMatrix4(bot.matrixWorld);
+        _lv.copy(ao.anchor).add(R.slots[ao.slot === 'head' || ao.slot === 'face' ? 'head' : 'body'].outer.position).applyMatrix4(bot.matrixWorld);
       } else {
         const s = it.part === 'arms' && !R.slots.armR.has ? R.slots.armL : R.slots[it.slotKey];
         _lv.copy(s.center).add(s.outer.position).applyMatrix4(bot.matrixWorld);
@@ -1333,7 +1293,11 @@ export async function createWorkshop(container, opts = {}) {
       }
       if (emoPose.tint > 0.002) { emoTintOn = true; _emoCol.setRGB(emoPose.tr, emoPose.tg, emoPose.tb); shared.uEye.value.copy(eyeBase).lerp(_emoCol, emoPose.tint); }
       else if (emoTintOn) { emoTintOn = false; shared.uEye.value.copy(eyeBase); }
-      if (R.glint) R.glint.scale.setScalar(R.glintBase * (rm ? 0.8 : 0.55 + 0.45 * Math.sin(time * 3.2)));
+      // idle motion of worn items (balloon sway, halo bob); rest pose under reduced motion
+      for (let i = 0; i < SLOTS.length; i++) {
+        const w = R.wear[SLOTS[i]][cur ? cur[SLOTS[i]] : 0];
+        if (w && w.idle) { idleStep(w.g, rm ? 0 : time); if (IDLE_ITEMS_KEEP_RENDERING && !rm) busy = true; }
+      }
 
       // mood icon
       const want = MOOD_ICON[mi];
@@ -1416,7 +1380,6 @@ export async function createWorkshop(container, opts = {}) {
     rigs.forEach((r) => {
       r.meshes.forEach((o) => { on(o); botMeshes.push(o); }); // eyes and glow finishes live in the bot shader
       r.orbs.forEach((o) => on(o.m));
-      if (r.glint) on(r.glint);
     });
     [seam, flashSprite, ...bolts].forEach(on);
     scene.traverse((o) => { // anything else with an emissive colour: rivet and ring lights, coil balls, lantern glass, trims
@@ -1517,11 +1480,12 @@ export async function createWorkshop(container, opts = {}) {
     if (emoTintOn) shared.uEye.value.copy(eyeBase);
     head.rotation.set(0, 0, 0); bot.scale.set(1, 1, 1); bot.position.y = 0; bot.rotation.set(0, 0, 0);
     rig.slots.armL.anim.rotation.z = 0; rig.slots.armR.anim.rotation.z = 0;
+    const ft = rig === R && cur ? wornFit(rig, cur) : rig.fit; // the current rig's avatar includes what is worn; other rigs stay bare
     const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 60);
     const tanH = Math.tan((cam.fov * Math.PI) / 360);
-    const dist = Math.max(rig.fit.hh * 1.15, rig.fit.hw * 2 * 1.15) / (2 * tanH);
-    cam.position.set(0, rig.fit.cy + dist * 0.05, dist + bot.position.z);
-    cam.lookAt(0, rig.fit.cy, bot.position.z);
+    const dist = Math.max(ft.hh * 1.15, ft.hw * 2 * 1.15) / (2 * tanH);
+    cam.position.set(0, ft.cy + dist * 0.05, dist + bot.position.z);
+    cam.lookAt(0, ft.cy, bot.position.z);
     try {
       GAIN.value = 1; // snapshots are drawn without bloom, so no emissive boost
       renderer.setPixelRatio(1);
@@ -1546,8 +1510,8 @@ export async function createWorkshop(container, opts = {}) {
 
   return {
     events,
-    // true when the option exists: 0 is always there, the rest need their model (GLB) to have loaded
-    hasAccessory(kind, idx) { const r = rigs[typeof kind === 'string' ? KINDS.indexOf(kind) : kind]; return idx === 0 || !!(r && r.acc[idx]); },
+    // false only for a GLB item (hat_witch) whose file failed to load; every other item is built in code and always ready
+    itemReady(id) { return glbReady(id); },
     setRecipe,
     // draws one frame right now (layout, camera, render) without waiting for the rAF loop; used for the first frame of small
     // windows and for hidden documents, where rAF never fires
@@ -1565,7 +1529,7 @@ export async function createWorkshop(container, opts = {}) {
         recipe: cur, kind: cur ? KINDS[cur.kind] : null, rigVisible: R ? R.group.visible : null, W, H, dpr: renderer.getPixelRatio(),
         canvas: [cv.width, cv.height], fit: { cy: r3(fit.cy), hh: r3(fit.hh), hw: r3(fit.hw) }, fitC: { cy: r3(fitC.cy), hh: r3(fitC.hh), hw: r3(fitC.hw) },
         camera: { pos: [r3(p.x), r3(p.y), r3(p.z)], dist: r3(d), fov: camera.fov, aspect: r3(camera.aspect), near: camera.near, far: camera.far },
-        running, paused, hidden: document.hidden, bloom: !!composer, acc: Object.keys(accs),
+        running, paused, hidden: document.hidden, bloom: !!composer, items: R ? SLOTS.map((s) => itemId(cur, s)) : [],
       };
     },
     powerOn,

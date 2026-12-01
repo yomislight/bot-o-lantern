@@ -218,24 +218,31 @@ Expected shares over serials 0..9999. **No shell was available in the authoring 
 ### 19.5 `bots.js` contract (pure, no DOM)
 Exports added: `SLOTS`, `WARDROBE`, `GLB_ITEMS`, `COSTUMES`, `COSTUME_ODDS`, `itemId(recipe, slot)`, `itemIndex(kind, slot, id)`, `wornItems(recipe)` → `[{slot, id}]` in `SLOTS` order, `applyCostume(recipe, costumeId)`, `costumeOf(recipe)`, `visibleSlots(kind)` (kind index or name). Removed: `PALETTES`, `ACCESSORIES`, `PROCEDURAL`, and the `ok` callback of `cycleField` and `surprise`. Changed: `FIELDS`, `DEFAULT`, `traits`, `tierOf`, `cycleField` (slot fields cycle inside the kind's list; `palette` and `accessory` no longer exist), `surprise(recipe, rnd)`, `canonical` (`bol3`). Kept: `KINDS`, `STAGE`, `EYE_COLORS`, `EYE_LEVELS`, `FINISHES`, `MOODS`, `FINISH_CUTS`, `PICKABLE_FINISHES`, `FIRST_LEGENDARY`, `makeEye`, `eyeColorOf`, `eyeLevelOf`, encode and decode, sign helpers, `localName`, `resolveBot`, `recipeForVerify`.
 
-### 19.6 `wardrobe.js` builder contract (run 2)
-No brief for this file reached the authoring session, so this is the contract the data model needs; run 2 may refine it and should update this section when it does.
-- New module `public/wardrobe.js`, imports `three`, no other dependency. It knows item ids and shapes, not recipes: `buildItem(id) → THREE.Group`, a pure function of the id (cached geometry and materials per id), `+y` up, `+z` toward the viewer, origin at the attach point, `userData = { id }`. `none` and unknown ids return `null`. `hat_witch` returns a clone of the preloaded GLB scene (`preloadItems(loader)` loads it once; until then it returns an empty group, never throws).
-- Clay look: `MeshStandardMaterial`, roughness about 0.65, flat colours per item, no textures. Glowing parts (candle flame, flashlight lens) use emissive so the bloom pass sees them. At most about 12 meshes per item.
-- Fit data lives in a `FIT[kind][id]` table: position, rotation and scale as fractions of the anchor part's bounding-box height, so one number set works at any model scale. Tuning happens there, not in item geometry.
-- Dressing is a diff: `workshop.js` compares the new recipe with what each slot wears, removes the old group (stitch-out), adds the new one (stitch-in, snap under reduced motion). Items are children of the anchor node, so dissect carries them along.
-- Every item is built once in the load warm-up render, so `programs +0 since load` holds after clicking any chip.
-- Disposal: removing an item disposes nothing that is cached; cached resources live for the page.
+### 19.6 `wardrobe.js` as built (run 2)
+- `public/wardrobe.js` imports `three` (and `mergeGeometries` from the three addons), nothing else. Exports: `buildItem(id, kind)`, `FIT`, `ANCHOR_K`, `preloadItems(loader, urlOf)`, `itemReady(id)`, `idleStep(group, t)`, `hasIdle(group)`, `mat(hex, opts)`.
+- `buildItem(id, kind) → THREE.Group`: origin at the attach point, `+y` up, `+z` toward the viewer, `userData = { id, idle }`. `'none'` and unknown ids return `null`. The second argument matters only for `bowtie` (purple on the pumpkin, pink on the ghost, red on the bat); every other item ignores it. Geometry and materials are built once per id (per kind for the bowtie) into a template group, and each call returns `template.clone(true)`, which shares them. Nothing is disposed.
+- Every item is modelled about 1 unit big (rings: ring diameter about 1). Final size = `FIT.scale * anchor part height`.
+- Each item is a few meshes (one per material, merged), at most about 12 meshes and about 1500 triangles. Materials are `MeshStandardMaterial`, roughness 0.62, flat colours; plaid, stripes, knit and waffle are small canvas textures. Glowing parts (candle flame, flashlight lens, wand star, halo, star charm slightly) use `emissive`; `workshop.js` hooks them with `hookGain`, which puts them on the bloom layer.
+- `hat_witch`: `preloadItems` loads `models/acc/hat_witch.glb` once (in `loadKinds`, next to the part files). `buildItem('hat_witch')` returns a clone scaled by the GLB's `extras.scale`; the file is expected to be normalised to a largest dimension of 1. If the load fails, `itemReady('hat_witch')` is false and no holder is built for it.
+- Idle motion (data, so it survives `clone`): `balloon` sways about the hand (rotation z, 0.07 rad), `halo` bobs (y, 0.03 units before scaling). `workshop.js` calls `idleStep(g, time)` for the worn item in each slot, and `idleStep(g, 0)` (rest pose) under reduced motion. Nothing else moves by itself. These only advance while the render loop is awake; `IDLE_ITEMS_KEEP_RENDERING` in `workshop.js` makes them keep it awake.
+- Placement lives in two tables in `wardrobe.js` and nowhere else: `ANCHOR_K` (how anchors are derived) and `FIT[kind][id] = { anchor, pos: [x, y, z], rot: [x, y, z] (radians), scale }`, with `pos` and `scale` as fractions of the anchor part's bounding-box height (head bbox for head anchors, body bbox for body anchors). Numbers are first estimates, tuned from screenshots.
+- Dressing: when a rig is built, `buildWardrobe` makes a holder (FIT position, rotation, scale) for every item of the kind and parents it to the head slot wrap (head and face items) or the body slot wrap (neck, hand, back), hidden. `setRecipe` compares each slot with the previous recipe and toggles `holder.visible`; a newly worn item pops in (scale 0.6 to 1 on the item group, 'stitch' event), and snaps under reduced motion. Items sit in the scene during the load warm-up, so `programs +0 since load` holds. Dissect carries them with their slot, and the dissect list has one label per worn item (`dx.spec.item` with `{item}` = `t('item.' + id)`, heading `slot.<slot>`, or `slot.head.pumpkin` for the pumpkin's head).
+- Camera fit: `rig.fit` stays the bare bot's box (click target, lever, labels). Each built item also stores its bot-local box at rest. `wornFit(rig, recipe)` unites the bare box with the boxes of the worn items (parts below the bare box's bottom ignored), and `setRecipe` writes it to the camera goal when the kind or a slot changes, so tall hats stay in frame. `snapshot()` uses the same worn fit for the current rig; thumbnails of other rigs use their bare fit.
+- API: `hasAccessory` is gone; `itemReady(id)` is false only for a GLB item that failed to load.
 
-### 19.7 Anchors
-| Slot | Parent | Anchor |
-|---|---|---|
-| head | `part_head` | `sock_hat` (pumpkin: on the baked hat, charms hang from the brim or sit on top) |
-| face | `part_head` | `sock_eyes`, pushed to the front of the head bounding box |
-| neck | `part_body` | `socket_head`, a ring at the neck join sized from the body's top width |
-| hand | `part_body` | `socket_hand_L` (the character's left; confirm its sign in the model, +x if the character faces +z) |
-| back | `part_body` | `socket_back`, behind the body (−z) |
-If a socket is missing, derive the anchor from the parent's bounding box with the same fractions and log one console warning. Sockets are read by name, never by index (parts.md).
+### 19.7 Anchors (as implemented)
+Anchor points are computed per kind in `workshop.js` (`anchorsOf`), in the GLB frame, from the sockets and bounding boxes. Constants are in `ANCHOR_K`.
+| Anchor | Parent | Point | Height unit |
+|---|---|---|---|
+| `top` | head | `socket_hat` if the model has one, else the head mesh's top surface (downward rays, `headSurfaceY`) minus `topSink` × head height; bbox top if no ray hits | head |
+| `hatTip` | head | head bbox centre x and z, `hatTipY` (0.97) of the head height (pumpkin: its baked hat) | head |
+| `hatBrim` | head | head bbox centre, `hatBrimY` (0.6) of the head height (pumpkin) | head |
+| `face` | head | head bbox centre x, max z (front of the head), `faceY` of the head height above the bbox bottom (0.35 pumpkin, 0.42 ghost and bat) | head |
+| `neckC` | body | `socket_head` (ring centre round the neck) | body |
+| `neck` | body | `socket_head` pushed to the front by `neckFront` (0.3) × body depth | body |
+| `handL` | body | `socket_hand_L` (the character's left, +x); bbox right-middle if missing | body |
+| `back` | body | `socket_back` (bbox estimate if missing) pushed back by `backPush` (0.1) × body depth | body |
+A missing socket logs one console warning per kind and socket, then uses the bounding-box estimate. Sockets are read by name, never by index (parts.md). On the ghost and pumpkin the left arm is fused with the body, so `socket_hand_L` may itself be an estimate; correct it in `FIT`. Rings (scarf, collars, cape, neckerchief) use `neckC`; front pieces (bowties) use `neck`.
 
 ### 19.8 Dock tabs
 `COSTUME`, then one tab per visible slot in `SLOTS` order (`HAT`, `FACE`, `NECK`, `HAND`, `BACK`), then `Eyes`, `Finish`, `Mood`, `Dissect`. The costume tab shows the three costume chips plus "Mix your own" (selected when `costumeOf` is `null`). Each slot tab shows the kind's items with `none` first. Pumpkin's head tab label uses `slot.head.pumpkin` ("Hat charm") in headings and aria text. Tabs of hidden slots are not rendered, so the dock has 10 tabs for the pumpkin and 9 for the ghost and the bat; at 375 px the tab row scrolls horizontally (run 3).
