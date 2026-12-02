@@ -73,3 +73,24 @@ Appended; earlier entries unchanged.
 - **Six new props** (pith helmet, pirate hat, eyepatch, chef hat, spatula, fish): procedural three.js geometry written by Kiro in `public/wardrobe.js`. No image, model or texture file was used. Placement numbers were tuned by Claude Code from screenshots.
 - **Seven-kind recipe, build code version 4, picker and landing changes**: written by Kiro, checked by Claude Code (tests and a browser pass).
 - **Bot wall images** (`public/img/wall/*.webp`, 35 tiles) **and picker images** (`public/img/kind/*.webp`, 7 images): rendered from the project's own workshop renderer by the dev page `tools/wall/render.html` (written by Kiro, run by Claude Code) and converted to WebP. They contain only our own characters; no third-party image is used in them.
+
+## Dated entry: 2026-12-02 (roles at a glance)
+
+Appended; earlier entries unchanged. A summary of the entries above, with numbers.
+
+**Kiro built the project. Claude Code assisted.**
+
+- **Kiro** (kiro-cli, headless) wrote every feature after commit 1: the web app, the macOS desktop app (Swift), the tests, the changes to the asset scripts, and all specs, steering and hooks in `/.kiro` (29 requirement rounds, R1 to R29, plus two earlier specs that were dropped).
+- **Claude Code** assisted. It built the pre-Kiro BT-4 baseline (commit 1, disclosed above). After that it turned the owner's feedback, and bugs it found in checks, into briefs for Kiro. It also ran the tools Kiro has no shell for: the Blender splits, TRELLIS.2, FLUX, the Mac build, the tests, and checks in a browser and on a real GPU. It committed Kiro's work and kept this file and LICENSE.
+- **The owner** decided what to build, tried each round and gave the feedback.
+
+Measured on 2026-12-02 at commit `85b6f66` (round R29) with `git blame` on code files only (`.js`, `.mjs`, `.html`, `.css`, `.swift`, `.py`, `.sh`):
+
+| Part | Lines today | Last changed in a commit written by Kiro |
+|---|---|---|
+| Web app (`public/`, without the legacy BT-4 page `bt4.html`, `robot.js`, `play.html`) | 7,799 | 94.4% (the rest is unchanged baseline code) |
+| Web app, Mac app, tests, scripts and API functions together | 11,389 | 89.7% |
+| Mac app (`desktop/mac`) | 1,037 | 100% |
+| Tests (`tests/`) | 1,445 | 100% |
+
+Up to that commit, 37 of the 41 commits contain code or specs written by Kiro. The other four are the pre-Kiro baseline, LICENSE with this file, `.gitignore`, and generated 3D files. Small exceptions inside Kiro's commits are listed in the entries above, for example prop placement numbers tuned by Claude Code from screenshots.
