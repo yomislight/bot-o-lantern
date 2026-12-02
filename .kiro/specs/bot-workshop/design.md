@@ -1188,3 +1188,37 @@ The R28.3 test asserts `MAC_APP_URL` matches `^https://github.com/.+/releases/la
 | The first-launch steps differ on a real downloaded copy (the settings wording changes between macOS versions) | the steps follow the owner's text; Claude Code follows them on a real download if a second Mac or a fresh user account is at hand, and corrects the README and the release notes |
 | `ditto` output is larger or differs from a Finder zip | it is the same format Finder writes; Claude Code unzips it, runs `codesign --verify --deep` and opens it |
 | The "Nothing happened?" line shows after a launch that worked (R28.6) | unchanged; it now carries the download link, which does no harm |
+
+## 30. English first: the Mac app and the website (2026-12-02)
+
+Spec: R30. The judges mostly read English, so English is the default everywhere and Chinese is a choice. Authored without a shell or a browser.
+
+### 30.1 The Mac app (`desktop/mac/Sources`)
+- `Settings.swift`: a new `Key.lang = "lang"`; `Settings.lang` reads it through `normalizedLang` (`"zh"` stays, everything else, including nothing saved, is `"en"`) and writes the normalised value. `L10n.lang` is `Settings.lang` and `L10n.isChinese` is `lang == "zh"`, both computed, so `L10n.t` follows the choice at call time. `Locale.preferredLanguages` is no longer read. The string tables get one key, `language` ("Language" / 「語言」). `pageURL()` is unchanged: it already sends `lang=` from `L10n.lang`.
+- `StatusMenu.swift`: the protocol gets `appLanguage` and `menuSetLanguage(_:)`. A `languageItem` with a submenu of "English" and "中文" (fixed labels, `representedObject` "en" / "zh") sits after Size. `refresh()` now sets every title (tooltip, show or hide, pomodoro, Ghost Vision, Change Bot, Size and its three items, Language, Launch at Login, Quit) and the checkmarks, so one call retitles the whole menu. `init` ends with `refresh()` as before.
+- `AppDelegate.swift`: `appLanguage` returns `Settings.lang`. `menuSetLanguage` returns at once when the language is unchanged, otherwise saves it, calls `reloadPage()` and then `statusMenu?.refresh()`.
+- Reload effects: `reloadPage()` clears `pageReady`, the last cursor position and `pomodoro`, and loads the page again, so a running pomodoro stops and the page starts from its saved state (bot, size and the pet state come back through `pushState()` after `bridgeReady()`). The hidden state and the position are not touched. This is accepted for a rare action.
+- The page needs no change: `?lang=` wins over its own saved choice (`i18n.js` line 475) and the desk page has no switch.
+
+### 30.2 The website switch (`public/*.html`)
+The five pages swap the two buttons: `EN`, `/`, `中`, with the same `data-lang` values, the same classes and the same separator. `style.css` (`.lang`, `.lang span`, `.lang button`, `[aria-pressed]`), `build.css` and `landing.css` have no rule that depends on the order (no `first-child`, `last-child` or `nth-child` on the switch), and `i18n.js` finds buttons by `dataset.lang`, so nothing else changes.
+
+### 30.3 Metadata
+- The Chinese sentence leaves the meta descriptions of `index.html` and `bt4.html`. `build.html` already had an English one (`build.js` swaps it at run time for Chinese).
+- `embed.html`, `verify.html`, `bt4.html` and `play.html` start as `lang="en"`; `applyLang()` sets the real value.
+- `index.html` and `build.html` get `og:title`, `og:description` (equal to the meta description), `og:type` and `twitter:card` (`summary`). No `og:image` or `twitter:image`: a preview image needs an absolute URL and none is deployed yet (task 1q-9).
+
+### 30.4 Tests
+Two source-level tests at the end of `tests/props.test.mjs` (R30.10). The count goes from 90 to 92. No existing test asserted the old order or `zh-Hant`.
+
+### 30.5 Versions
+No JavaScript module changed, so no `?v=` string changes and the cascade of §26.4 does not apply. HTML files and Swift files are not versioned. `desktop/mac` has no version strings.
+
+### 30.6 Risks
+| Risk | Mitigation |
+|---|---|
+| The Swift is unverified | `build.sh` type-checks it; task 1q-8 |
+| A pomodoro stops when the language changes | accepted, rare; written here and in the README |
+| A user who used the old Chinese menu on a Chinese system now sees English first | intended; the Language item shows 「語言」 only after choosing 中文, and "中文" is always listed under "Language" |
+| A site visitor with `bt4-lang` saved as `zh` still sees Chinese | intended: a saved choice wins |
+| Link previews have no image | later item, needs a deployed absolute URL |

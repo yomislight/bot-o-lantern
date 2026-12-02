@@ -49,11 +49,12 @@ A copy that was downloaded or moved from another Mac is quarantined. See "Instal
 - **Pet**: treat it (+25 fullness, refused above 90) or pet it, or stroke its head with the cursor (+15 mood). Fullness drops 1 per 6 minutes and mood 1 per 10 (twice as fast while hungry), even while the app is closed. When one is low the bot says so, at most once every 20 minutes.
 - **Trick** (+8 mood): each press plays the next trick of a fixed cycle. The first press after the app starts (or a new bot loads) is the ghost trick, the bot turning see-through for about 1.6 seconds. After it come spark (a hop and a ring), spin, eye glow (brighter for 1.5 seconds) and startle, then the cycle starts again. Every press also sends a star sparkle burst. With Ghost Vision on, the ghost trick is skipped: the cycle is spark, spin, glow, startle, and the first press is spark. Presses within 1.5 seconds of the last one are ignored. With Reduce Motion on in macOS, a press only brightens the eyes for a moment and the bot says a line.
 - **⌥⌘B** hides or shows it from anywhere. No permission prompt.
-- **Menu bar 🎃**: Show / Hide Bot, Start / Stop Pomodoro, Ghost Vision, Change Bot…, Size, Launch at Login, Quit.
+- **Menu bar 🎃**: Show / Hide Bot, Start / Stop Pomodoro, Ghost Vision, Change Bot…, Size, Language, Launch at Login, Quit.
+- **Language**: the app is in English by default, whatever the system language is. Pick 中文 in the 🎃 menu's Language item to switch the menu, the toolbar, the More menu and the bot's speech to Chinese, and English to switch back. The page reloads when you pick, which stops a running pomodoro.
 - **Change Bot…** opens the lab in your browser. Claim a bot there and use "Open in Mac app" (shown on a Mac) to send it here.
 - The bot's eyes follow the cursor anywhere on the screen. Nothing is read from other apps and no accessibility permission is needed.
 
-Sizes: Small 200x260, Medium 260x340 (default), Large 340x440 points. The size, position, bot and hidden state are remembered.
+Sizes: Small 200x260, Medium 260x340 (default), Large 340x440 points. The size, position, bot, language and hidden state are remembered.
 
 ## Links
 
@@ -93,7 +94,7 @@ Sources/WebBridge.swift     messages between the page and the app
 Sources/SchemeHandler.swift serves the bundled web files as bol://app/
 Sources/StatusMenu.swift    the 🎃 menu
 Sources/HotKey.swift        ⌥⌘B (Carbon)
-Sources/Settings.swift      saved state, sizes, page URL, en / zh strings
+Sources/Settings.swift      saved state, sizes, page URL, en / zh strings (English unless the user picked Chinese)
 Info.plist  build.sh  build/ (generated, ignored by git)
 ```
 

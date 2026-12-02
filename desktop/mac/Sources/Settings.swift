@@ -38,7 +38,17 @@ enum Settings {
         static let petMood = "petMood"
         static let petAt = "petAt"
         static let ghostVision = "ghostVision"
+        static let lang = "lang"
     }
+
+    /// Interface language of the menus and the page: "en" (default, whatever the system language) or "zh" (only when picked).
+    /// Anything else stored reads as "en" (design 30).
+    static var lang: String {
+        get { normalizedLang(defaults.string(forKey: Key.lang)) }
+        set { defaults.set(normalizedLang(newValue), forKey: Key.lang) }
+    }
+
+    static func normalizedLang(_ s: String?) -> String { s == "zh" ? "zh" : "en" }
 
     /// Ghost Vision in the pet (design 25.11). Saved by the page inside its `pet` message; the status menu reads it.
     static var ghostVision: Bool {
@@ -166,10 +176,10 @@ enum Settings {
     }
 }
 
-/// English, or Chinese when the system's first preferred language starts with zh.
+/// English by default, whatever the system language. Chinese only after the user picks it in the Language menu (Settings.lang).
 enum L10n {
-    static let isChinese: Bool = Locale.preferredLanguages.first?.lowercased().hasPrefix("zh") ?? false
-    static var lang: String { isChinese ? "zh" : "en" }
+    static var lang: String { Settings.lang }
+    static var isChinese: Bool { lang == "zh" }
 
     static func t(_ key: String) -> String {
         (isChinese ? zh[key] : en[key]) ?? en[key] ?? key
@@ -183,6 +193,7 @@ enum L10n {
         "ghost": "Ghost Vision",
         "change": "Change Bot…",
         "size": "Size",
+        "language": "Language",
         "s": "Small",
         "m": "Medium",
         "l": "Large",
@@ -199,6 +210,7 @@ enum L10n {
         "ghost": "幽靈視覺",
         "change": "更換機器人…",
         "size": "大小",
+        "language": "語言",
         "s": "小",
         "m": "中",
         "l": "大",

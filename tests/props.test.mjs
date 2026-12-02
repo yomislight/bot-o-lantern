@@ -1,7 +1,7 @@
 // Property tests. Run from tests/: `npm install` once, then `npm test` (= node --test).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 import fc from 'fast-check';
 
@@ -1442,4 +1442,53 @@ test('R29: the download link opens in a new tab with rel noopener, build.sh --zi
   assert.ok(md.indexOf('## Install (download)') > 0 && md.indexOf('## Install (download)') < md.indexOf('## Build and run'), 'the install section comes before the build section');
   for (const s of ['Bot-o-Lantern-mac.zip', 'Open Anyway', 'xattr -dr com.apple.quarantine /Applications/Bot-o-Lantern.app', './build.sh --zip', companion.MAC_APP_URL]) assert.ok(md.includes(s), `README mentions ${s}`);
   assert.ok(!/never been built|has not been built|not been built or run/i.test(md), 'the README no longer says the app was never built');
+});
+
+// ---------- R30: English first (Mac app and website) ----------
+test('R30: the Mac app is English unless the user picked Chinese, and the 🎃 menu has a Language submenu', () => {
+  const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const st = read('../desktop/mac/Sources/Settings.swift');
+  assert.ok(!/preferredLanguages/.test(st), 'L10n no longer reads the system language');
+  assert.ok(!/static let isChinese/.test(st), 'isChinese is no longer fixed at launch');
+  assert.ok(/static var lang: String \{ Settings\.lang \}/.test(st), 'L10n.lang reads the saved choice');
+  assert.ok(/static func normalizedLang\(_ s: String\?\) -> String \{ s == "zh" \? "zh" : "en" \}/.test(st), 'only "zh" reads as Chinese, anything else is "en"');
+  assert.ok(/static let lang = "lang"/.test(st) && /Key\.lang/.test(st), 'the choice is saved under a UserDefaults key');
+  assert.ok(/"language": "Language"/.test(st) && /"language": "語言"/.test(st), 'the submenu title follows the language');
+  const sm = read('../desktop/mac/Sources/StatusMenu.swift');
+  assert.ok(/\("en", "English"\), \("zh", "中文"\)/.test(sm), 'two items, each labelled in its own language');
+  assert.ok(/func menuSetLanguage\(_ lang: String\)/.test(sm) && /var appLanguage: String/.test(sm), 'the menu talks to the app through the protocol');
+  assert.ok(sm.indexOf('menu.addItem(sizeItem)') < sm.indexOf('menu.addItem(languageItem)') && sm.indexOf('menu.addItem(languageItem)') < sm.indexOf('menu.addItem(loginItem)'), 'Language sits next to Size');
+  const refresh = sm.slice(sm.indexOf('func refresh()'), sm.indexOf('@objc private func toggleVisibility'));
+  for (const s of ['quitItem.title', 'changeItem.title', 'sizeItem.title', 'languageItem.title', 'mi.state = (code == a.appLanguage)']) assert.ok(refresh.includes(s), `refresh() updates ${s}`);
+  const ad = read('../desktop/mac/Sources/AppDelegate.swift');
+  const set = ad.slice(ad.indexOf('func menuSetLanguage('), ad.indexOf('func menuToggleLaunchAtLogin'));
+  assert.ok(/Settings\.lang = next/.test(set) && /reloadPage\(\)/.test(set) && /statusMenu\?\.refresh\(\)/.test(set), 'picking saves, reloads the page and retitles the menu');
+});
+
+test('R30: the language switch reads EN / 中 on every page that has one, the pages start with lang="en", the meta descriptions are English only, and index and build have og tags', () => {
+  const dir = new URL('../public/', import.meta.url);
+  const pages = readdirSync(dir).filter((f) => f.endsWith('.html'));
+  const CJK = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/;
+  let withSwitch = 0;
+  for (const f of pages) {
+    const html = readFileSync(new URL(f, dir), 'utf8');
+    const sw = html.match(/<div class="lang"[^>]*>(.*?)<\/div>/);
+    if (sw) {
+      withSwitch++;
+      assert.ok(sw[1].indexOf('data-lang="en"') >= 0 && sw[1].indexOf('data-lang="en"') < sw[1].indexOf('data-lang="zh"'), `${f}: EN comes before 中`);
+      assert.ok(sw[1].includes('<span>/</span>'), `${f}: the separator stays`);
+    }
+    for (const m of html.matchAll(/<meta[^>]*name="description"[^>]*>/g)) assert.ok(!CJK.test(m[0]), `${f}: the meta description has no Chinese`);
+  }
+  assert.ok(withSwitch >= 5, 'index, build, verify, bt4 and play have the switch');
+  for (const f of ['embed.html', 'verify.html', 'bt4.html', 'play.html']) assert.ok(/^<!doctype html>\s*<html lang="en">/i.test(readFileSync(new URL(f, dir), 'utf8')), `${f} starts as lang="en"`);
+  for (const f of ['index.html', 'build.html']) {
+    const html = readFileSync(new URL(f, dir), 'utf8');
+    const desc = html.match(/<meta name="description"[^>]*content="([^"]*)"/)[1];
+    assert.ok(html.includes('<meta property="og:title" content="Bot-o-Lantern">'), `${f}: og:title`);
+    assert.ok(html.includes(`<meta property="og:description" content="${desc}">`), `${f}: og:description is the English meta description`);
+    assert.ok(html.includes('<meta property="og:type" content="website">'), `${f}: og:type`);
+    assert.ok(html.includes('<meta name="twitter:card" content="summary">'), `${f}: twitter:card`);
+    assert.ok(!/og:image|twitter:image/.test(html), `${f}: no image tag until there is a deployed absolute URL`);
+  }
 });

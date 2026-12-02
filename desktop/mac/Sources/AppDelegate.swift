@@ -243,6 +243,16 @@ extension AppDelegate: StatusMenuActions {
     func menuToggleGhost() { bridge.send(set: ["ghost": !Settings.ghostVision]) }
     func menuChangeBot() { openLab() }
     func menuSetSize(_ size: PetSize) { applySize(size) }
+    var appLanguage: String { Settings.lang }
+    /// Saves the language, retitles the native menu and reloads the page with the new `lang` (design 30).
+    /// The reload stops a running pomodoro; the page forgets it, so `pomodoro` is reset by reloadPage().
+    func menuSetLanguage(_ lang: String) {
+        let next = Settings.normalizedLang(lang)
+        guard next != Settings.lang else { return }
+        Settings.lang = next
+        reloadPage()
+        statusMenu?.refresh()
+    }
     func menuToggleLaunchAtLogin() { setLaunchAtLogin(!launchAtLoginOn) }
     func menuQuit() { NSApp.terminate(nil) }
 }

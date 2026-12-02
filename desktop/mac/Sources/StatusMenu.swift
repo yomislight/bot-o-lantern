@@ -7,11 +7,13 @@ protocol StatusMenuActions: AnyObject {
     var petSize: PetSize { get }
     var launchAtLoginOn: Bool { get }
     var ghostVisionOn: Bool { get }
+    var appLanguage: String { get }
     func menuToggleVisibility()
     func menuTogglePomodoro()
     func menuToggleGhost()
     func menuChangeBot()
     func menuSetSize(_ size: PetSize)
+    func menuSetLanguage(_ lang: String)
     func menuToggleLaunchAtLogin()
     func menuQuit()
 }
@@ -26,9 +28,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let ghostItem = NSMenuItem()
     private let changeItem = NSMenuItem()
     private let sizeItem = NSMenuItem()
+    private let languageItem = NSMenuItem()
     private let loginItem = NSMenuItem()
     private let quitItem = NSMenuItem()
     private var sizeItems: [PetSize: NSMenuItem] = [:]
+    private var languageItems: [String: NSMenuItem] = [:]
 
     init(actions: StatusMenuActions) {
         self.actions = actions
@@ -65,6 +69,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         sizeItem.submenu = sizeMenu
 
+        // Each label is always in its own language, so a visitor can find their language whatever is selected.
+        languageItem.title = L10n.t("language")
+        let languageMenu = NSMenu(title: L10n.t("language"))
+        for (code, label) in [("en", "English"), ("zh", "中文")] {
+            let mi = NSMenuItem(title: label, action: #selector(pickLanguage(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = code
+            languageMenu.addItem(mi)
+            languageItems[code] = mi
+        }
+        languageItem.submenu = languageMenu
+
         loginItem.title = L10n.t("login")
         loginItem.action = #selector(toggleLogin)
         loginItem.target = self
@@ -82,6 +98,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(changeItem)
         menu.addItem(sizeItem)
+        menu.addItem(languageItem)
         menu.addItem(loginItem)
         menu.addItem(.separator())
         menu.addItem(quitItem)
@@ -89,17 +106,30 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         refresh()
     }
 
-    /// Titles and checkmarks follow the app state each time the menu opens.
+    /// Titles and checkmarks follow the app state and the language each time the menu opens, and after a language change.
     func menuNeedsUpdate(_ menu: NSMenu) {
         refresh()
     }
 
     func refresh() {
         guard let a = actions else { return }
+        statusItem.button?.toolTip = L10n.t("tooltip")
         visibilityItem.title = L10n.t(a.petVisible ? "hide" : "show")
         pomodoroItem.title = L10n.t(a.pomodoroOn ? "pomoStop" : "pomoStart")
-        for (s, mi) in sizeItems { mi.state = (s == a.petSize) ? .on : .off }
+        ghostItem.title = L10n.t("ghost")
+        changeItem.title = L10n.t("change")
+        sizeItem.title = L10n.t("size")
+        sizeItem.submenu?.title = L10n.t("size")
+        for (s, mi) in sizeItems {
+            mi.title = L10n.t(s.rawValue)
+            mi.state = (s == a.petSize) ? .on : .off
+        }
+        languageItem.title = L10n.t("language")
+        languageItem.submenu?.title = L10n.t("language")
+        for (code, mi) in languageItems { mi.state = (code == a.appLanguage) ? .on : .off }
+        loginItem.title = L10n.t("login")
         loginItem.state = a.launchAtLoginOn ? .on : .off
+        quitItem.title = L10n.t("quit")
         ghostItem.state = a.ghostVisionOn ? .on : .off
     }
 
@@ -109,6 +139,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func changeBot() { actions?.menuChangeBot() }
     @objc private func pickSize(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String, let s = PetSize(rawValue: raw) { actions?.menuSetSize(s) }
+    }
+    @objc private func pickLanguage(_ sender: NSMenuItem) {
+        if let code = sender.representedObject as? String { actions?.menuSetLanguage(code) }
     }
     @objc private func toggleLogin() { actions?.menuToggleLaunchAtLogin() }
     @objc private func quit() { actions?.menuQuit() }

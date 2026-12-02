@@ -338,6 +338,22 @@ The owner chose free distribution through GitHub Releases. The public repository
 6. (Rules) No new dependency. `GitHub` appears only as the host in the URL, the README and the spec; it is not on the brand list of `scripts/brand-scan.mjs`. `PROVENANCE.md` is not touched.
 7. (Not verified at authoring) Authored without a shell or a browser. Claude Code runs `node --check`, the tests, the brand scan and `./build.sh --zip`, looks at the claim screen, and, at push time with the owner's approval, creates the release (task 1p-8).
 
+## R30 English first: the Mac app and the website (2026-12-02, owner decision)
+The owner: the judges are mostly English speakers, so the website and the desktop bot are English first. Chinese stays available, but only when someone picks it. Design §30, tasks 1q-1 to 1q-8. Authored without a shell or a browser; Claude Code runs the checks (task 1q-8).
+1. (The app is English by default) THE Mac app SHALL show English in the 🎃 menu, the toolbar, the More menu and the speech bubbles, whatever the system language is. It SHALL NOT read `Locale.preferredLanguages`. `L10n.lang` and `L10n.t` SHALL read the saved choice at call time, not a value fixed at launch.
+2. (A saved choice) `Settings` SHALL save the language in `UserDefaults` under a new key `lang`. Only `"en"` and `"zh"` are valid; anything else, or nothing, reads as `"en"`. The existing saved bot, size, position, hidden state and pet state SHALL be unchanged. `Settings.pageURL()` SHALL send `lang=<saved choice>`.
+3. (The Language submenu) THE 🎃 menu SHALL have a "Language" item next to Size, with a submenu of two items, "English" and "中文", each always in its own language, and a checkmark on the current one. The item's title SHALL follow the language ("Language" / 「語言」).
+4. (Picking a language) Picking an item SHALL save it, retitle every native menu item and the status item's tooltip, and reload the page (`AppDelegate.reloadPage()`) so that it loads with the new `lang`. Picking the language that is already set SHALL do nothing. The reload stops a running pomodoro; this is accepted and written down in design §30.
+5. (The page needs no change) `?lang=` already wins over the page's saved choice in `public/i18n.js`, and the desk page has no switch of its own.
+6. (The website switch reads EN / 中) THE language switch in `build.html`, `index.html`, `verify.html`, `bt4.html` and `play.html` SHALL list English first. Only the order changes: the `data-lang` values, the `/` separator and the classes stay, and the look stays the same.
+7. (English page metadata) No `<meta name="description">` in `public/*.html` SHALL contain Chinese characters (`index.html` and `bt4.html` had a Chinese sentence after the English one). `embed.html`, `verify.html`, `bt4.html` and `play.html` SHALL start as `<html lang="en">`; `applyLang()` still sets the real value at run time.
+8. (Link previews) `index.html` and `build.html` SHALL have `og:title` "Bot-o-Lantern", `og:description` (the English meta description), `og:type` "website" and `twitter:card` "summary". There is no image tag: there is no deployed absolute URL yet (a later item, task 1q-9).
+9. (README) `desktop/mac/README.md` SHALL say the app is English by default, that the Language item of the 🎃 menu switches to Chinese, and list Language in the menu bar list.
+10. (Tests) Source-level property tests SHALL check: `L10n` does not read `Locale.preferredLanguages` and the default is `"en"`; the status menu has the Language submenu with "English" and "中文" next to Size; picking saves, reloads and retitles; every page with a switch lists EN before 中; the four pages start with `lang="en"`; `index.html` and `build.html` have the og tags and no image tag; no meta description in `public/*.html` contains CJK characters.
+11. (Versions) No JavaScript module changes, so no `?v=` changes (design §30.5).
+12. (Rules) AppKit only, no new files, no new permissions, no new dependency. No names of people and no third-party brand names. `PROVENANCE.md` is not touched.
+13. (Not verified at authoring) Authored without a shell or a browser. Claude Code runs `node --check`, the tests, the brand scan and `./build.sh`, and the checks of task 1q-8.
+
 ## Stretch (in this order)
 - S1 Persona prompt: Workers AI turns the bot's purpose (enum or short validated text, length-capped, plain output) into name, personality and a system-prompt snippet; 4 s timeout, local fallback, no error shown.
 - S2 Wake-up clip: canvas `MediaRecorder` WebM of the wake sequence.
