@@ -341,6 +341,7 @@ const BOL = [
   ['land.stage', '實驗室裡的 3D 機器人，隨捲動改變狀態', '3D bot in the lab, changing state as you scroll'],
   ['land.nav', '章節', 'Chapters'],
   ['land.cta', '進實驗室', 'Go to the lab'],
+  ['land.ctaTop', '實驗室', 'The lab'], // the short label of the header link, which must never wrap (R26.1)
   ['land.h1', '你的 AI 機器人<br>需要一個身體。', 'Your AI bot<br>needs a body.'],
   ['land.sub', '選一隻圓滾滾的角色，替它戴頂帽子。拉下拉桿，閃電會把它劈醒。', 'Choose a chunky character and give it a hat. Then pull the lever, and lightning wakes it up.'],
   ['land.free', '免費，不用註冊也能玩', 'Free, no account needed.'],

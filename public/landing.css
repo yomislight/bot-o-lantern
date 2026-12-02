@@ -7,7 +7,7 @@ body[data-mode="landing"] #stage canvas{touch-action:pan-y;cursor:default}
 .dx-layer{z-index:3}
 
 /* header: wordmark left, language and one text link right */
-.top-link{display:inline-flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--accent);color:var(--accent);font-family:var(--wide);font-stretch:125%;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;transition:color .2s,border-color .2s}
+.top-link{display:inline-flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--accent);color:var(--accent);font-family:var(--wide);font-stretch:125%;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;white-space:nowrap;flex-shrink:0;transition:color .2s,border-color .2s}
 .top-link:hover{color:var(--moon);border-color:var(--moon)}
 .top-link svg{width:13px;height:13px}
 .top-right{display:flex;align-items:center;gap:28px}
@@ -247,4 +247,29 @@ body[data-mode="landing"] #stage canvas{touch-action:pan-y;cursor:default}
   .tile,.t-info{transition:none}
   .tile:hover,.tile:focus-visible{transform:none}
   .tile[data-tier="legendary"],.tile[data-tier="legendary"] .t-dot,.shuf .wtiles li{animation:none}
+}
+
+/* ===== legibility (R26, design 26) ===== */
+/* Over the pale 3D floor disc the light copy was close to unreadable. Wider than 760 px each copy column gets a soft local scrim: a
+   flat dark fill behind the text, blurred so it has no edge and no box (a radial gradient would leave the corners of a tall text block
+   bare). .copy is position:relative with z-index:1, so the pseudo-element stays behind the text. Phones stack the copy under the stage
+   with their own gradient and are not changed. */
+@media (min-width:761px){
+  .chap .copy::before{content:"";position:absolute;inset:-48px;z-index:-1;pointer-events:none;background:rgba(8,5,16,.7);filter:blur(24px)}
+}
+.ch-body,.sub,.rows li{text-shadow:0 1px 12px rgba(5,3,10,.85)}
+/* the inactive rows were 34 % ink (about 2.3:1 on the scrim); the active row keeps full ink */
+.rows li{color:rgba(242,236,224,.55)}
+.rows li.on{color:var(--ink)}
+.rows.tiers li{color:var(--mute)}
+.rows li .sp-kind{color:rgba(242,236,224,.5)}
+.rows li.on .sp-kind{color:var(--mute)}
+.rows li .sp-t{color:rgba(242,236,224,.62)} /* the temper line under the active row was 34 % ink as well */
+
+/* header: the link never wraps; at 400 px and under the gaps and the wordmark tighten so one line fits at 360 px in zh and en (R26.1) */
+@media (max-width:400px){
+  body[data-mode="landing"] .top{padding:14px 14px;gap:10px}
+  body[data-mode="landing"] .top-right{gap:10px}
+  body[data-mode="landing"] .mark{gap:6px;font-size:12px;letter-spacing:.1em}
+  body[data-mode="landing"] .top-link{gap:6px;letter-spacing:.1em}
 }

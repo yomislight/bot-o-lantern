@@ -18,7 +18,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { KINDS, STAGE, SLOTS, WARDROBE, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf, itemId } from './bots.js?v=8';
-import { t } from './i18n.js?v=21';
+import { t } from './i18n.js?v=22';
 import { createEmotion, POOL, ICONS } from './emotion.js?v=3';
 import { buildItem, preloadItems, itemReady as glbReady, idleStep, hasIdle, FIT, ANCHOR_K } from './wardrobe.js?v=5';
 

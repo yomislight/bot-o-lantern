@@ -897,3 +897,48 @@ Claude Code looked at the burst on a screen (`companion.html?desk=1&mock=1`, 400
 - **Blobs, not stars.** The old 64 px texture was a wide radial gradient with a fat star on top, and at 10 to 20 px on screen it read as a soft square. The new texture is 128 px: a transparent background, a small soft core (radius 0.3 of the half width), four thin needle arms (concave sides) and four short diagonal ones at 40 % and 80 % alpha. Size is `0.04 to 0.08` bot heights at the peak (`0.25 + 0.75 x pop`, so it pops in and out), opacity `1.4 x pop` capped at 1, a small twinkle and a slow turn; HDR colour 1.5 instead of 2. The sprite material kind and the render settings are unchanged, so it is the same program.
 - **Versions.** `workshop.js` 27 (importers `companion.js` 17, `build.js` 24, `landing.js` 22, `embed.js` 23, `tools/wall/render.html`).
 - **Not verified.** Still no screen on this side. If the stars are too small to read at 400x520, raise `spZ` in `sparkle()` (0.04 + 0.04 x random) first.
+
+## 26. Landing legibility (2026-12-02)
+Requirement: R26. Two findings from Claude Code's browser pass of task 1k-7 (1280x800, 1440x900, 375x812). Authored without a shell or a browser; Claude Code runs the checks.
+
+### 26.1 The header link (`landing.css`, `index.html`, `i18n.js`)
+Since R24 the header link showed `land.cta` ("Go to the lab" / 「進實驗室」). At 375 px the flex row squeezed the link to about 69 px, so the English label broke into four lines and the Chinese one into two.
+- The link text in the header is a new key, `land.ctaTop`: zh 實驗室, en "The lab". It is used at every width (one link, no second copy to hide and show). The hero button keeps `land.cta`.
+- `.top-link { white-space: nowrap; flex-shrink: 0 }`.
+- Width budget at 375 px (estimates): wordmark about 154 px with the tightened spacing, language switch about 58 px, link about 87 px (en) or 55 px (zh), two gaps of 10 px, header padding 14 px each side: about 318 px of 347 px available (332 px of 332 px at 360 px is the tight case). At 400 px and under, `landing.css` sets: header padding `14px`, header gap `10px`, `.top-right` gap `10px`, wordmark `font-size: 12px`, `letter-spacing: .1em` and inner gap `6px`, link `letter-spacing: .1em` and gap `6px`. The link is never hidden.
+
+### 26.2 Copy over the floor (`landing.css`)
+The 3D stage floor is a pale disc on desktop. Chapter copy and the hero lede sit partly on it in light text (`--ink`, and `--dim` at 34 % for inactive rows), which is close to unreadable. It was so at R20; R26 fixes it for screens wider than 760 px.
+- Scrim. `.chap .copy::before` (this covers the hero's `#c0 .copy`): `content: ""; position: absolute; inset: -48px; z-index: -1; pointer-events: none; background: rgba(8, 5, 16, .7); filter: blur(24px)`. The copy is `position: relative; z-index: 1`, so the pseudo-element stays behind its text. A blurred flat fill is used instead of a radial gradient because a radial gradient leaves the corners of a wide, tall text block uncovered; with a 48 px inset and a 24 px blur the full strength reaches the text edge and fades to nothing about 48 px outside it, with no edge and no box. It is a soft local shadow of the text block, not a card and not a wash over the page.
+- Text shadow `0 1px 12px rgba(5, 3, 10, .85)` on `.ch-body`, `.sub` (the hero lede) and `.rows li`.
+- Inactive rows. `--dim` is 34 % ink, about 2.3:1 on the scrim, under the 3:1 target. The inactive row colour and `.sp-kind` become `rgba(242, 236, 224, .55)`: about 4:1 on the scrim (estimate, over the disc's pale colour). The active row keeps `--ink`.
+- Body text: `--ink` on the scrim is about 8:1 (estimate), above the 4.5:1 target.
+- Not changed: phones (760 px and under, the copy already stacks under the stage with its own gradient), the outro, the wall. Nothing is animated, so reduced motion needs nothing.
+
+### 26.3 Test
+Property 21 in `tests/props.test.mjs`: `land.ctaTop` exists in zh and en, en at most 8 characters, zh at most 4.
+
+### 26.4 Versions
+`landing.css` 7 (`index.html`). `i18n.js` 22 in the nine files that import it: `build.js`, `companion-desk.js`, `companion.js`, `embed.js`, `landing.js`, `robot.js`, `verify.js`, `wall.js` and `workshop.js`. `index.html` has no `i18n.js` import.
+
+**Cascade (2026-12-02, after Claude Code's re-check).** The first version of this section said the importers keep their old `?v=` strings. That was wrong. On the first load after R26 the header read "LAND.CTATOP": the browser still had `landing.js?v=24` cached, and that copy imports `i18n.js?v=21`, which has no `land.ctaTop`. A partly cached page could also load two copies of the i18n module (v21 and v22), so a language switch would not reach every module. Every importer of a changed module now gets the new string:
+| Importer or loader | Strings bumped |
+|---|---|
+| `index.html` | `landing.js` 24 to 25, `wall.js` 4 to 5 |
+| `landing.js`, `build.js`, `embed.js`, `companion.js`, `tools/wall/render.html` | `workshop.js` 29 to 30 |
+| `companion.js` | `companion-desk.js` 7 to 8 |
+| `build.html` | `build.js` 26 to 27 |
+| `companion.html` | `companion.js` 19 to 20 |
+| `embed.html` | `embed.js` 25 to 26 |
+| `play.html`, `bt4.html` | `robot.js` 43 to 44 |
+| `verify.html` | `verify.js` 14 to 15 |
+The site is not deployed yet, so the cascade costs nothing; it only has to be complete before the owner opens the page.
+
+Not bumped: `.claude/handoff/tune/index.html` (a dev handoff page, not under `public/`, still imports `workshop.js?v=22`). It is not part of the deployed site and is not used by the landing or the lab.
+
+### 26.5 Risks
+| Risk | Mitigation |
+|---|---|
+| The scrim shows as a dark smudge over the floor | the strength (0.7) and the blur (24 px) are the two knobs; Claude Code looks at 1280x800 and 1440x900 |
+| The header still overflows at 360 px | tighten the wordmark letter-spacing further at 360 px; do not hide the link |
+| Lightening the inactive rows weakens the active-row contrast | the active row stays `--ink` at full opacity, and its accent number and the underline still mark it |

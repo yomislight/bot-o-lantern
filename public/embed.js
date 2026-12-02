@@ -1,6 +1,6 @@
 // embed.html?c=<build code> or ?s=<serial>: the live bot only. No controls, no lever, eyes follow the cursor.
-import { applyLang } from './i18n.js?v=21';
-import { createWorkshop } from './workshop.js?v=29';
+import { applyLang } from './i18n.js?v=22';
+import { createWorkshop } from './workshop.js?v=30';
 import { resolveBot } from './bots.js?v=8';
 
 applyLang();

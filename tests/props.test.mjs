@@ -1247,3 +1247,11 @@ test('R25.1: chapter 01 says Halloween all week, and the finish tab copy exists 
   assert.equal(STR.en['fin.5'], 'Ghost');
   assert.equal(STR.en['fin.locked'], undefined, 'the summon-only lock copy is gone');
 });
+
+test('R26.1: the header label exists in zh and en and is short', () => {
+  assert.equal(typeof STR.zh['land.ctaTop'], 'string');
+  assert.equal(typeof STR.en['land.ctaTop'], 'string');
+  assert.ok(STR.en['land.ctaTop'].length > 0 && STR.en['land.ctaTop'].length <= 8, `en label "${STR.en['land.ctaTop']}" is at most 8 characters`);
+  assert.ok([...STR.zh['land.ctaTop']].length > 0 && [...STR.zh['land.ctaTop']].length <= 4, `zh label "${STR.zh['land.ctaTop']}" is at most 4 characters`);
+  assert.notEqual(STR.en['land.ctaTop'], STR.en['land.cta'], 'the hero button keeps its own, longer label');
+});

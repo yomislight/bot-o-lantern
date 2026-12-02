@@ -1,7 +1,7 @@
 // Bot-o-Lantern lab UI. Step 1: pick a character. Step 2: DIY inside it. Step 3: lever, wake, claim.
 // Scene logic lives in workshop.js. Option changes here only write uniforms and swap material references there.
-import { t, applyLang, getLang } from './i18n.js?v=21';
-import { createWorkshop } from './workshop.js?v=29';
+import { t, applyLang, getLang } from './i18n.js?v=22';
+import { createWorkshop } from './workshop.js?v=30';
 import { MOOD_EMOTION } from './emotion.js?v=3';
 import { contextFor, pickIndex, speechKey, LINES } from './speech.js?v=1';
 import { companionUrl, COMPANION_W, COMPANION_H, POPUP_FEATURES, deskLink, isMacPlatform } from './companion-core.js?v=5';
