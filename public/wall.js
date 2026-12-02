@@ -1,8 +1,8 @@
 // Bot-o-Lantern bot wall (R23, design §23): 35 summon serials, five per weekday kind, as lazy images that open the lab.
 // A plain 2D section: no WebGL, no workshop.js, no render loop. It imports only bots.js and i18n.js, so it still works when WebGL fails.
 // Tile images are public/img/wall/<serial>.webp, rendered by tools/wall/render.html. A missing image hides itself and the tile keeps its stage colour.
-import { t, getLang } from './i18n.js?v=22';
-import { KINDS, STAGE, wallSerials, traits, tierOf, costumeOf, wornItems, localName, tonightKind, pad4 } from './bots.js?v=8';
+import { t, getLang } from './i18n.js?v=23';
+import { KINDS, STAGE, wallSerials, traits, tierOf, costumeOf, wornItems, localName, tonightKind, pad4 } from './bots.js?v=9';
 
 const root = document.getElementById('wallCols');
 const shuffleBtn = document.getElementById('wallShuffle');

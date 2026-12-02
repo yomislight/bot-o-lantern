@@ -5,9 +5,9 @@
 //   pomodoro 25/5 (toggle): thinking while focusing, celebrate and an encouraging line at the end, a reminder after the break
 // &desk=1 is the macOS app (desktop/mac): a transparent page; the toolbar, menu, drag and hit rectangles live in companion-desk.js,
 // which is imported only in that mode. Without desk=1 nothing below changes.
-import { t, applyLang } from './i18n.js?v=22';
-import { createWorkshop } from './workshop.js?v=30';
-import { resolveBot, KINDS } from './bots.js?v=8';
+import { t, applyLang } from './i18n.js?v=23';
+import { createWorkshop } from './workshop.js?v=31';
+import { resolveBot, KINDS } from './bots.js?v=9';
 import { contextFor, pickIndex, speechKey } from './speech.js?v=1';
 import { IDLE_MS, NIGHT_GLOW, isNight, createPomodoro, fmtClock, deskSize } from './companion-core.js?v=5';
 
@@ -163,7 +163,7 @@ try {
   addEventListener('pagehide', dispose, { once: true });
   if (DESK) { // toolbar, menu, drag, hit rectangles and window.bolDesk; a failure here leaves the bot running without them
     try {
-      const { initDesk } = await import('./companion-desk.js?v=8');
+      const { initDesk } = await import('./companion-desk.js?v=9');
       desk = initDesk({ ws, canvas: cv, bubbleEl, mock: q.get('mock') === '1', size: q.get('size'), pomodoro: deskPomodoro, pomoPhase: () => pomo.phase, hideBubble, sayKey, log });
     } catch (err) { console.error(err); }
   }

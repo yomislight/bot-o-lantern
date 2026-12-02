@@ -2,7 +2,7 @@
 // only in that mode, so the normal companion never fetches or runs it. Design: bot-workshop design section 21.
 //   toolbar under the bot (Treat, Pet, Trick, More) and its menu (bars, pomodoro, Ghost Vision, size...), the pet's fullness and mood, window drag, hit rectangles for
 //   native click-through, window.bolDesk for the native side, and ?mock=1 to try all of it in a normal browser (messages go to the console).
-import { t } from './i18n.js?v=22';
+import { t } from './i18n.js?v=23';
 import {
   exceedsDrag, normRects, sameRects, deskSize, isNight, NIGHT_GLOW,
   PET_LINES, NEED_GAP, decayPet, feedPet, canFeed, patPet, trickPet, nextTrick, moodFace, needDue, pickOf, sanitizePet, createStroke,

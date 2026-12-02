@@ -1255,3 +1255,31 @@ test('R26.1: the header label exists in zh and en and is short', () => {
   assert.ok([...STR.zh['land.ctaTop']].length > 0 && [...STR.zh['land.ctaTop']].length <= 4, `zh label "${STR.zh['land.ctaTop']}" is at most 4 characters`);
   assert.notEqual(STR.en['land.ctaTop'], STR.en['land.cta'], 'the hero button keeps its own, longer label');
 });
+
+test('R27.1: eyeLevelGain is 1 and 1 at the normal level, rises strictly with the level, and falls back to normal', () => {
+  const g = [0, 1, 2].map((l) => bots.eyeLevelGain(l));
+  assert.deepEqual(g[1], { albedo: 1, emission: 1 }, 'level 1 is exactly the look the owner approved');
+  assert.ok(g[0].albedo > 0 && g[0].emission > 0);
+  assert.ok(g[0].albedo < g[1].albedo && g[1].albedo < g[2].albedo, 'albedo rises with the level');
+  assert.ok(g[0].emission < g[1].emission && g[1].emission < g[2].emission, 'emission rises with the level');
+  // the shader applies the same factors to every finish (one program), so the property holds for all six
+  for (const f of FINISHES.keys()) assert.ok(isValidRecipe({ ...DEFAULT, finish: f }));
+  for (const bad of [-1, 3, 99, NaN, undefined]) assert.deepEqual(bots.eyeLevelGain(bad), { albedo: 1, emission: 1 }, `level ${bad} is treated as normal`);
+  fc.assert(fc.property(fc.integer({ min: 0, max: EYE_COLORS.length * 3 - 1 }), (e) => {
+    const lv = eyeLevelOf(e), next = (lv + 1) % 3;
+    if (lv < 2) assert.ok(bots.eyeLevelGain(next).albedo > bots.eyeLevelGain(lv).albedo);
+  }));
+});
+
+test('R27.2: the embed copy button and its hint have copy in zh and en', () => {
+  for (const lang of ['zh', 'en']) {
+    for (const k of ['claim.copy', 'claim.embedCopyAria', 'claim.embedHint', 'claim.copied', 'claim.copyfail']) {
+      assert.ok(typeof STR[lang][k] === 'string' && STR[lang][k].trim(), `${lang} ${k}`);
+    }
+    assert.ok(!/[!\uFF01]/.test(STR[lang]['claim.embedHint']), `${lang} claim.embedHint has an exclamation mark`);
+  }
+  assert.equal(STR.zh['claim.copy'], '複製');
+  assert.equal(STR.en['claim.copy'], 'Copy');
+  assert.ok(/HTML/.test(STR.zh['claim.embedHint']) && /HTML/.test(STR.en['claim.embedHint']), 'the hint says where the snippet goes');
+  assert.ok(STR.en['claim.copy'].length <= 8 && [...STR.zh['claim.copy']].length <= 4, 'the label fits the button');
+});

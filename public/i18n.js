@@ -250,6 +250,10 @@ const BOL = [
   ['claim.av512', '頭像 512', 'Avatar 512'], ['claim.av1024', '頭像 1024', 'Avatar 1024'], ['claim.cover', '封面卡', 'Cover card'],
   ['claim.link', '複製連結', 'Copy link'], ['claim.embed', '複製嵌入碼', 'Copy embed'],
   ['claim.embedLabel', '嵌入碼（單行）', 'Embed snippet (one line)'],
+  // the copy button at the embed field and the line that says what the snippet is for (R27.2)
+  ['claim.copy', '複製', 'Copy'],
+  ['claim.embedCopyAria', '複製嵌入碼', 'Copy embed snippet'],
+  ['claim.embedHint', '把這段貼進網頁的 HTML（部落格、個人網站），就會出現一個會動的 bot 小視窗。', 'Paste this into a web page\u2019s HTML (a blog or your own site) to show a live mini window of your bot.'],
   ['claim.edit', '回去修改', 'Edit'], ['claim.make', '做一隻自己的', 'Make your own'],
   // claim: generic chat-window preview (R20.1). Keys are not under speech.* (that prefix is the 48 click lines).
   ['claim.chat.label', '當作你的 bot 頭像', "As your bot's face"],

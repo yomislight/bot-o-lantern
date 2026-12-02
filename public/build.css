@@ -274,7 +274,13 @@ body.lab .dx-spec{color:var(--mute)}
 }
 .claim-actions{display:flex;flex-wrap:wrap;gap:8px}
 .claim-field{display:grid;gap:6px;font:500 10px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
-.claim-field input{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:12px var(--mono);letter-spacing:0;text-transform:none;color:var(--ink)}
+.claim-field input,.cf-row input{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:12px var(--mono);letter-spacing:0;text-transform:none;color:var(--ink)}
+/* the embed snippet: the field, its copy button on the right at the same height, and one line saying what it is for (R27.2) */
+.claim-embed{display:grid;gap:6px;min-width:0}
+.cf-row{display:flex;gap:8px;align-items:stretch;min-width:0}
+.cf-row input{flex:1 1 auto;min-width:0}
+.cf-copy{flex:0 0 auto;white-space:nowrap}
+.claim-hint{color:var(--mute);line-height:1.45;min-height:0}
 .claim-note{font-size:12px;color:var(--ink);min-height:1.2em}
 .claim-foot{display:flex;gap:8px}
 body.lab .cbtn{border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}

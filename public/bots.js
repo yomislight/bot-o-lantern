@@ -136,6 +136,14 @@ export const COSTUMES = {
 // Eye glow colours and the three intensity levels.
 export const EYE_COLORS = ['#8CFF3A', '#FFB020', '#FF4F8B', '#4FD8FF', '#B07CFF', '#FFF4D6'];
 export const EYE_LEVELS = [0.6, 1, 1.8]; // soft, normal, bright (R25.2.3)
+// How strongly an intensity level shows in the eye shader (R27.1). `uGlow` already carries EYE_LEVELS (0.6, 1, 1.8) into the emission,
+// but the eye's lit albedo is the same at every level and saturates in tone mapping, so on some finishes the level did not show.
+// The shader now also scales the eye albedo (`albedo`) and gives the emission a second, gentler factor (`emission`).
+// Level 1 is exactly 1 and 1, so the normal look is untouched. Both factors rise strictly with the level.
+export function eyeLevelGain(level) {
+  const l = EYE_LEVELS[level] ?? 1;
+  return { albedo: 1 + (l - 1) * 0.8, emission: Math.pow(l, 0.7) };
+}
 export const eyeColorOf = (e) => Math.floor(e / 3);
 export const eyeLevelOf = (e) => e % 3;
 export const makeEye = (color, level) => color * 3 + level;

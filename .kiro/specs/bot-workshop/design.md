@@ -942,3 +942,59 @@ Not bumped: `.claude/handoff/tune/index.html` (a dev handoff page, not under `pu
 | The scrim shows as a dark smudge over the floor | the strength (0.7) and the blur (24 px) are the two knobs; Claude Code looks at 1280x800 and 1440x900 |
 | The header still overflows at 360 px | tighten the wordmark letter-spacing further at 360 px; do not hide the link |
 | Lightening the inactive rows weakens the active-row contrast | the active row stays `--ink` at full opacity, and its accent number and the underline still mark it |
+
+## 27. Eye intensity on every finish, copy button at the embed field (2026-12-02)
+Requirement: R27. Two items from the owner's test. Authored without a shell or a browser; Claude Code runs the checks (task 1n-8).
+
+### 27.1 Why "Soft / Normal / Bright" looked dead (`workshop.js`, `bots.js`)
+Read from the code, not seen on a screen. The level reaches the eye in one place only: `setRecipe` sets `eyeMul = EYE_LEVELS[level]` (0.6, 1, 1.8), the loop turns it into `shared.uGlow` (`awake ? 1 : sleepGlow` x `eyeMul` x emotion x boost, eased), and the shader adds `eyeCol * eyeMask * uGlow * 0.5` as emission. Since R25.2 the shader also replaces the eye's albedo with the chosen colour, and that albedo does not depend on the level. In the lab's key, hemisphere and environment light a saturated colour such as toxic green already lands at about 1.2 in its strongest channel before any emission, and ACES filmic flattens everything above about 1: adding 0.3, 0.5 or 0.9 of emission moves the screen value from about 0.86 to 0.91 (estimate). The level therefore shows only through the bloom halo, which is why jelly (clearcoat, a visible halo) differed, vinyl a little, and glow (a green body glow around green eyes) and ghost (translucent shell, alpha 1 at the eye but the same flat saturated value) not at all. The eye geometry is the same in every finish: the ghost finish has no separate eye path (its eyes are the same mask, kept opaque), so there is nothing else to drive. The head and chest orbs `R.orbs` only exist for Ghost Vision and are not part of the finishes.
+
+Fix, uniform writes only, one program text:
+- `bots.js` exports `eyeLevelGain(level)` = `{ albedo: 1 + (l - 1) * 0.8, emission: l ^ 0.7 }` with `l = EYE_LEVELS[level]` (an unknown level counts as normal). Soft: albedo 0.68, emission 0.70; Normal: 1 and 1; Bright: albedo 1.64, emission 1.51.
+- `workshop.js`: two shared uniforms `uEyeA` and `uEyeE` (value 1 at load), written in `setRecipe` next to `eyeMul`. The shader multiplies the eye albedo by `uEyeA` (`mix(uEye, 1, core) * uEyeA`) and the whole eye emission (and the dark-texel rim) by `uEyeE`. `uGlow` keeps carrying `eyeMul`, so the emission changes by `eyeMul * uEyeE`: Soft 0.42 and Bright 2.7 times Normal, and the albedo by 0.68 and 1.64 times.
+- At level 1 both factors are exactly 1, so Normal is unchanged in every finish, awake or asleep. Sleep, blink, emotion tint and `setEyeGlow` (the landing hero) still go through `uGlow` and are untouched.
+- Ghost Vision (`ghostMat`) does not use the bot shader and is untouched. The wall tiles and avatars are rendered with the same shader, so a tile whose recipe has Soft or Bright eyes will look different from now on and needs a re-render (Claude Code, 1n-8).
+- The glow finish keeps its body emission (`glow` 0.3): at Soft the eye falls under it and at Bright it rises over it, because the eye's emission now spans 0.42x to 2.7x of the normal value.
+Paths: the landing, the lab, the embed and the desktop pet all create their bot through `createWorkshop`, so they share the change.
+If it is not enough on a finish, the knobs are the two constants in `eyeLevelGain` (0.8 and 0.7). If Bright whitens too much, lower the albedo constant first.
+
+### 27.2 The embed field with a copy button (`build.html`, `build.js`, `build.css`, `i18n.js`)
+```
+<div class="claim-embed">
+  <label class="claim-field" for="embedField"><span>Embed snippet (one line)</span></label>
+  <div class="cf-row"> <input id="embedField" readonly> <button class="cbtn cf-copy" id="embedCopy" aria-label="Copy embed snippet">Copy</button> </div>
+  <p class="claim-note claim-hint">Paste this into a web page's HTML (a blog or your own site) to show a live mini window of your bot.</p>
+</div>
+```
+- `.cf-row` is a flex row: the input `flex: 1 1 auto; min-width: 0`, the button `flex: 0 0 auto; white-space: nowrap`. Both are 44 px high (the input rule `min-height: 44px` is shared, `.cbtn` is 44 px). At 375 px (the claim sheet is the full width) the input shrinks and the button keeps its width: no overflow.
+- `build.js`: the new button calls `act('embed')`, the same function as the "Copy embed" button in the action row, which stays. After a successful copy `flashEmbedCopy` sets the button text to `claim.copied` for 1.5 s and then back to `claim.copy`; the existing `say(...)` note and the live-region announcement run as before. A failure shows `claim.copyfail` in the note, as before.
+- Copy: `claim.copy` (複製 / Copy), `claim.embedCopyAria` (複製嵌入碼 / Copy embed snippet), `claim.embedHint`. `claim.embedHint` says what the snippet is for, because pasted into a terminal it is a parse error (the owner's `zsh: parse error near <`).
+
+### 27.3 Tests
+Two tests at the end of `tests/props.test.mjs`: `eyeLevelGain` (1 and 1 at level 1, strictly rising albedo and emission, an unknown level counts as normal) and the claim copy keys in zh and en.
+
+### 27.4 Versions (the cascade of §26.4)
+Changed modules and the strings that follow:
+| Bumped | Where |
+|---|---|
+| `i18n.js` 22 to 23 | `build.js`, `companion-desk.js`, `companion.js`, `embed.js`, `landing.js`, `robot.js`, `verify.js`, `wall.js`, `workshop.js` |
+| `bots.js` 8 to 9 | `build.js`, `claim.js`, `companion.js`, `embed.js`, `landing.js`, `wall.js`, `workshop.js`, `tools/wall/render.html` |
+| `workshop.js` 30 to 31 | `build.js`, `companion.js`, `embed.js`, `landing.js`, `tools/wall/render.html` |
+| `claim.js` 7 to 8 | `build.js` |
+| `companion-desk.js` 8 to 9 | `companion.js` |
+| `build.css` 11 to 12 | `build.html`, `companion.html`, `embed.html`, `verify.html` |
+| `build.js` 27 to 28 | `build.html` |
+| `companion.js` 20 to 21 | `companion.html` |
+| `embed.js` 26 to 27 | `embed.html` |
+| `landing.js` 25 to 26, `wall.js` 5 to 6 | `index.html` |
+| `robot.js` 44 to 45 | `play.html`, `bt4.html` |
+| `verify.js` 15 to 16 | `verify.html` |
+Not bumped: `.claude/handoff/tune/index.html` (a dev page that imports `bots.js?v=6` and `workshop.js?v=22`; not part of the site).
+
+### 27.5 Risks
+| Risk | Mitigation |
+|---|---|
+| Soft and Bright still do not read on a finish | raise the two constants in `eyeLevelGain` (0.8, 0.7); the gain is one function with a property test, so the tests keep the order |
+| Bright whitens the eye | lower the albedo constant first; the emission keeps the bloom halo |
+| Re-rendered wall tiles differ | only tiles with Soft or Bright eyes change; Claude Code re-renders in 1n-8 |
+| The hint is too long for a 375 px sheet | it wraps (a `<p>`, not a fixed row) |

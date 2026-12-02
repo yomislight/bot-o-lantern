@@ -1,12 +1,12 @@
 // Bot-o-Lantern lab UI. Step 1: pick a character. Step 2: DIY inside it. Step 3: lever, wake, claim.
 // Scene logic lives in workshop.js. Option changes here only write uniforms and swap material references there.
-import { t, applyLang, getLang } from './i18n.js?v=22';
-import { createWorkshop } from './workshop.js?v=30';
+import { t, applyLang, getLang } from './i18n.js?v=23';
+import { createWorkshop } from './workshop.js?v=31';
 import { MOOD_EMOTION } from './emotion.js?v=3';
 import { contextFor, pickIndex, speechKey, LINES } from './speech.js?v=1';
 import { companionUrl, COMPANION_W, COMPANION_H, POPUP_FEATURES, deskLink, isMacPlatform } from './companion-core.js?v=5';
-import { KINDS, FINISHES, STAGE, SLOTS, WARDROBE, COSTUMES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye, applyCostume, costumeOf, visibleSlots, itemId, wornItems, tonightKind } from './bots.js?v=8';
-import { savePng, copyText, drawCover, drawChatAvatar, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=7';
+import { KINDS, FINISHES, STAGE, SLOTS, WARDROBE, COSTUMES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye, applyCostume, costumeOf, visibleSlots, itemId, wornItems, tonightKind } from './bots.js?v=9';
+import { savePng, copyText, drawCover, drawChatAvatar, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=8';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -526,6 +526,15 @@ function snapChatAvatar(c) {
   renderChat();
 }
 
+// The copy button at the embed field reads "Copied" for 1.5 s after a successful copy (R27.2). A failure is shown in the note by say().
+let embedCopyTimer = 0;
+function flashEmbedCopy(ok) {
+  if (!ok) return;
+  const s = $('#embedCopyTxt');
+  s.textContent = t('claim.copied');
+  clearTimeout(embedCopyTimer);
+  embedCopyTimer = setTimeout(() => { s.textContent = t('claim.copy'); }, 1500);
+}
 function say(msg) { $('#claimNote').textContent = msg; announce(msg); }
 
 function enterClaim(n, rec) {
@@ -573,7 +582,9 @@ async function act(a) {
     } else if (a === 'link' || a === 'embed') {
       const text = a === 'link' ? shareUrl(c.recipe, c.serial) : embedSnippet(c.recipe);
       if (a === 'embed') $('#embedField').select();
-      say(t((await copyText(text)) ? 'claim.copied' : 'claim.copyfail'));
+      const ok = await copyText(text);
+      if (a === 'embed') flashEmbedCopy(ok);
+      say(t(ok ? 'claim.copied' : 'claim.copyfail'));
     }
   } catch (e) {
     console.error(e);
@@ -784,6 +795,7 @@ async function boot() {
   $('#dock').addEventListener('click', (e) => { if (e.target.closest('.tool[data-home]')) takeHome(); });
   $('#editBtn').addEventListener('click', exitClaim);
   new ResizeObserver(measureDock).observe(dock);
+  $('#embedCopy').addEventListener('click', () => act('embed')); // the button right at the embed field (R27.2)
   new ResizeObserver(applyInsets).observe(claimEl);
   matchMedia('(max-width:900px)').addEventListener('change', applyInsets);
 

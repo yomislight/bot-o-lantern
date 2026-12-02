@@ -17,8 +17,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { KINDS, STAGE, SLOTS, WARDROBE, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf, itemId } from './bots.js?v=8';
-import { t } from './i18n.js?v=22';
+import { KINDS, STAGE, SLOTS, WARDROBE, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf, eyeLevelGain, itemId } from './bots.js?v=9';
+import { t } from './i18n.js?v=23';
 import { createEmotion, POOL, ICONS } from './emotion.js?v=3';
 import { buildItem, preloadItems, itemReady as glbReady, idleStep, hasIdle, FIT, ANCHOR_K } from './wardrobe.js?v=5';
 
@@ -487,7 +487,7 @@ export async function createWorkshop(container, opts = {}) {
   // ---------- characters: the first kinds are built now, later ones when they arrive (ensureKind); a rig is only shown or hidden afterwards ----------
   const bot = new THREE.Group();
   scene.add(bot);
-  const shared = { uEye: { value: new THREE.Color(EYE_COLORS[0]) }, uGlow: { value: T.sleepGlow } };
+  const shared = { uEye: { value: new THREE.Color(EYE_COLORS[0]) }, uGlow: { value: T.sleepGlow }, uEyeA: { value: 1 }, uEyeE: { value: 1 } }; // uEyeA / uEyeE: the intensity level's share in the eye albedo and emission (eyeLevelGain), 1 at the normal level
   const envGold = (() => {
     const s = new THREE.Scene();
     s.background = new THREE.Color(0x1a0d02);
@@ -518,7 +518,7 @@ export async function createWorkshop(container, opts = {}) {
       const u = {
         uMain: { value: new THREE.Color(own ? F.main : '#ffffff') }, // glow, gold, holo and ghost tint; jelly and vinyl show the original texture (uMix 0)
         uMix: { value: own ? F.mix : 0 },
-        uEye: shared.uEye, uGlow: shared.uGlow, uBloomGain: GAIN, uEmitOnly: EMIT,
+        uEye: shared.uEye, uGlow: shared.uGlow, uEyeA: shared.uEyeA, uEyeE: shared.uEyeE, uBloomGain: GAIN, uEmitOnly: EMIT,
         uBodyGlow: { value: F.glow }, uDim: { value: F.dim },
         uGlowCol: { value: new THREE.Color(F.glowCol || '#000000') },
         uGhost: { value: F.ghost ? 1 : 0 }, uGhostCol: { value: new THREE.Color('#9a78ff') },
@@ -530,7 +530,7 @@ export async function createWorkshop(container, opts = {}) {
           .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
           .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nuniform vec3 uMain, uEye, uBoxMin, uBoxMax, uGlowCol, uGhostCol;\nuniform vec2 uEyeBand;\nuniform float uMix, uGlow, uUseEye, uMode, uBodyGlow, uDim, uBloomGain, uEmitOnly, uYel, uGhost;')
+          .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nuniform vec3 uMain, uEye, uBoxMin, uBoxMax, uGlowCol, uGhostCol;\nuniform vec2 uEyeBand;\nuniform float uMix, uGlow, uEyeA, uEyeE, uUseEye, uMode, uBodyGlow, uDim, uBloomGain, uEmitOnly, uYel, uGhost;')
           .replace('#include <map_fragment>', `#include <map_fragment>
           vec3 nP = (vObjPos - uBoxMin) / max(uBoxMax - uBoxMin, vec3(1e-4));
           float faceF = smoothstep(0.5, 0.62, nP.z);
@@ -541,7 +541,7 @@ export async function createWorkshop(container, opts = {}) {
           float dark = 1.0 - smoothstep(0.1, 0.26, lum);
           float eyeMask = mix(region * bright, band * dark, uMode) * uUseEye;
           float eyeCore = (1.0 - uMode) * smoothstep(0.985, 1.0, lum) * 0.45;
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(uEye, vec3(1.0), eyeCore), eyeMask);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(uEye, vec3(1.0), eyeCore) * uEyeA, eyeMask);
           diffuseColor.rgb = mix(diffuseColor.rgb, uMain * (0.3 + 1.1 * lum), uMix * (1.0 - eyeMask));
           diffuseColor.rgb *= 1.0 - uDim * (1.0 - eyeMask);`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -549,7 +549,7 @@ export async function createWorkshop(container, opts = {}) {
           float rimF = pow(1.0 - ndv, 3.0);
           float fres = pow(1.0 - ndv, 2.2);
           vec3 eyeCol = max(mix(vec3(dot(uEye, vec3(0.3333))), uEye, 1.3), vec3(0.0));
-          totalEmissiveRadiance += eyeCol * (uBloomGain * (eyeMask * uGlow * 0.5 + rimF * uMode * uUseEye * uGlow * 0.3));
+          totalEmissiveRadiance += eyeCol * (uBloomGain * uEyeE * (eyeMask * uGlow * 0.5 + rimF * uMode * uUseEye * uGlow * 0.3));
           totalEmissiveRadiance += uGlowCol * (uBodyGlow * (0.25 + 0.75 * lum)) * (1.0 - eyeMask);
           totalEmissiveRadiance += uGhostCol * (uGhost * (0.35 + 1.4 * fres) * 0.8) * (1.0 - eyeMask);
           diffuseColor.a = mix(diffuseColor.a, mix(0.2 + 0.8 * fres, 1.0, eyeMask), uGhost);`)
@@ -881,6 +881,8 @@ export async function createWorkshop(container, opts = {}) {
       shared.uEye.value.set(EYE_COLORS[eyeColorOf(r.eye)]);
       eyeBase.copy(shared.uEye.value);
       eyeMul = EYE_LEVELS[eyeLevelOf(r.eye)];
+      const lg = eyeLevelGain(eyeLevelOf(r.eye)); // the level also scales the eye albedo and gives the emission a second factor (R27.1)
+      shared.uEyeA.value = lg.albedo; shared.uEyeE.value = lg.emission;
       for (let i = 0; i < rigs.length; i++) rigs[i].orbs[1].m.material.color.set(EYE_COLORS[eyeColorOf(r.eye)]);
     }
     if (kindCh || prev.finish !== r.finish) { finishIdx = r.finish; applyMaterials(); }
