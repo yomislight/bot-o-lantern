@@ -1,5 +1,5 @@
 # Image-to-3D single-mesh bot -> web-ready HEAD-ONLY split (part_head / part_body) + sockets.
-# Usage: Blender --background --python split_bot.py -- <in.glb> <out.glb> <preview_prefix> <pumpkin|ghost|bat>
+# Usage: Blender --background --python split_bot.py -- <in.glb> <out.glb> <preview_prefix> <pumpkin|ghost|bat|mummy|cat|skeleton|zombie>
 # Coordinates: Blender z up, -y front. extras off/spin are in three.js coords (x right, y up, z front).
 # Sides: "R" = the character's own right = -x (viewer's left when facing the camera), "L" = +x.
 # Parts (only two meshes): head and body. Arms, held items, wings, shoulder pieces and legs all stay in body.
@@ -19,15 +19,48 @@
 #   are body, hand-height islands are ignored, other islands are arms (side by x sign). Noise islands merge by distance.
 # Env overrides (only if auto-detection prints something wrong): FLIP=1 (rotate 180 about z),
 #   NECK_RANGE="0.30,0.75", ISLAND_MIN=0.015, HEAD_CUT=<z> (skip the cut search), HEAD_MAXW=0.75.
+# Size env overrides (added 2026-12-01 for the four R22 kinds; every one is optional and the defaults are the old behaviour):
+#   TRI_BUDGET=40000  total triangle budget shared by head and body (the decimate ratio of each part).
+#   DRACO=1           export with Draco mesh compression (level 7, position 14 bits, normal 10, texcoord 12).
+#   MAX_MB=2.5        if the exported file is larger than this many MB, export again with 512 px textures.
+# The raw image-to-3D meshes of the new kinds (about 480k faces, thin bandage layers) break at the 40k budget, and without
+# Draco the file is over 2.5 MB and the textures drop to 512. So the mummy, cat, skeleton and zombie are split from the raw
+# GLB with:   DRACO=1 TRI_BUDGET=200000 MAX_MB=4 Blender --background --python split_bot.py -- <raw.glb> <out.glb> <prefix> <kind>
+# The workshop already loads Draco (and meshopt) GLBs, so no code change is needed on the web side.
+# SKIP_CUT_EXTRAS=1 (off by default, added 2026-12-01 night): two extra rules for the other pieces above the cut, applied in
+#   pick_head before the usual "bbox inside the head bbox" test.
+#     1. a piece whose bbox min z <= cut + CAP_TOL is cut through (an arm or shoulder coming up from below, not an eye): skip it.
+#        The zombie's raised hands were joining the head without this.
+#     2. a piece whose bbox min x,y >= head min x,y - GROW and max x,y <= head max x,y + GROW and min z >= head min z sits on top
+#        of the head (the mummy's bandage tuft): add it to the head. Without it the tuft went to the body, the body bbox became
+#        the full height of the bot, and every body-anchored prop was scaled twice too big.
+# Commands used for the R22 kinds (all from the raw GLB, all with DRACO=1 TRI_BUDGET=200000 MAX_MB=4):
+#   mummy:    SKIP_CUT_EXTRAS=1 DRACO=1 TRI_BUDGET=200000 MAX_MB=4
+#   zombie:   SKIP_CUT_EXTRAS=1 DRACO=1 TRI_BUDGET=200000 MAX_MB=4 HEAD_MAXW=0.62   (it picks the narrowest cut, z 0.42)
+#   cat, skeleton: DRACO=1 TRI_BUDGET=200000 MAX_MB=4   (no SKIP_CUT_EXTRAS)
 import bpy, bmesh, sys, os, math
 import numpy as np
 from mathutils import Vector, Matrix
 
+KINDS = ('pumpkin', 'ghost', 'bat', 'mummy', 'cat', 'skeleton', 'zombie')  # weekday order, same as KINDS in bots.js
 a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-if len(a) < 4 or a[3] not in ('pumpkin', 'ghost', 'bat'):
-    raise SystemExit('usage: -- <in.glb> <out.glb> <preview_prefix> <pumpkin|ghost|bat>')
+if len(a) < 4 or a[3] not in KINDS:
+    raise SystemExit('usage: -- <in.glb> <out.glb> <preview_prefix> <' + '|'.join(KINDS) + '>')
 IN, OUT, PREFIX, KIND = a[:4]
-TRI_BUDGET, TEX = 40000, 1024
+TEX = 1024
+
+
+def env_num(name, default, cast=float):
+    v = os.environ.get(name)
+    try:
+        return cast(v) if v else default
+    except ValueError:
+        raise SystemExit('ERROR: env %s must be a number, got %r' % (name, v))
+
+
+TRI_BUDGET = env_num('TRI_BUDGET', 40000, int)  # env TRI_BUDGET overrides (the new kinds use 200000)
+MAX_MB = env_num('MAX_MB', 2.5)  # env MAX_MB overrides the retry threshold (the new kinds use 4)
+DRACO = os.environ.get('DRACO') == '1'
 
 
 def rng(name, d):
@@ -159,6 +192,7 @@ print('ARM islands for sockets', {k: len(v) for k, v in arm_verts.items()})
 
 # ---------- 3b. head-only split: cut height search, head piece, extras ----------
 HEAD_MAXW = float(os.environ.get('HEAD_MAXW', 0.75))
+SKIP_CUT_EXTRAS = os.environ.get('SKIP_CUT_EXTRAS') == '1'  # see the header: two extra rules for the pieces above the cut
 GROW = 0.02
 CAP_TOL = 0.03  # a ring vertex lies within this of the cut height (faces are cut by centre, so edges straddle it)
 axis_x = float(np.median(pc[comps[0], 0]))  # body axis: median x of the largest island below the neck
@@ -185,6 +219,14 @@ def pick_head(cut):
     for p_ in pieces:
         if p_ is hp:
             continue
+        if SKIP_CUT_EXTRAS:
+            # 1. a piece whose lowest point is at the cut is cut through: an arm or shoulder coming up from below, not an eye
+            if p_[1][2] <= cut + CAP_TOL:
+                continue
+            # 2. a piece sitting on the head (inside its x/y range, nowhere below its bottom) belongs to the head: a bandage tuft
+            if (p_[1][:2] >= hmn[:2] - GROW).all() and (p_[2][:2] <= hmx[:2] + GROW).all() and p_[1][2] >= hmn[2]:
+                faces.append(p_[0]); extra_f += len(p_[0]); extra_n += 1
+                continue
         if (p_[1] >= hmn - GROW).all() and (p_[2] <= hmx + GROW).all():
             faces.append(p_[0]); extra_f += len(p_[0]); extra_n += 1
     return dict(cut=cut, piece=len(hp[0]), mn=hmn, mx=hmx, w=float(hmx[0] - hmn[0]),
@@ -358,18 +400,28 @@ def export():
     bpy.ops.object.select_all(action='DESELECT')
     kw = dict(filepath=OUT, export_format='GLB', export_extras=True, export_apply=True, export_yup=True,
               export_image_format='JPEG', export_jpeg_quality=80, export_cameras=False, export_lights=False)
+    if DRACO:
+        kw.update(export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
+                  export_draco_position_quantization=14, export_draco_normal_quantization=10,
+                  export_draco_texcoord_quantization=12)
     try:
         bpy.ops.export_scene.gltf(**kw)
     except TypeError as ex:
         print('WARN export kwargs rejected, retrying minimal:', ex)
-        for k in ('export_jpeg_quality', 'export_image_format'): kw.pop(k, None)
+        for k in ('export_jpeg_quality', 'export_image_format', 'export_draco_mesh_compression_enable',
+                  'export_draco_mesh_compression_level', 'export_draco_position_quantization',
+                  'export_draco_normal_quantization', 'export_draco_texcoord_quantization'):
+            kw.pop(k, None)
+        if DRACO:
+            print('WARN Draco options were dropped: the file is NOT Draco compressed')
         bpy.ops.export_scene.gltf(**kw)
     return os.path.getsize(OUT) / 1e6
 
 
+print('SETTINGS TRI_BUDGET=%d MAX_MB=%.2f DRACO=%s TEX=%d SKIP_CUT_EXTRAS=%s' % (TRI_BUDGET, MAX_MB, DRACO, TEX, SKIP_CUT_EXTRAS))
 mb = export()
-if mb > 2.5:
-    print('WARN %.2f MB > 2.5, retrying with 512 textures' % mb)
+if mb > MAX_MB:
+    print('WARN %.2f MB > %.2f, retrying with 512 textures' % (mb, MAX_MB))
     for img in bpy.data.images:
         if img.size[0] > 512: img.scale(512, 512)
     mb = export()

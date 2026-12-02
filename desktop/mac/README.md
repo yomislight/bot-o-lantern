@@ -31,6 +31,7 @@ Gatekeeper: the app is signed ad hoc, so a copy that was downloaded or moved fro
 
 - **Drag** the bot to move it. A click makes it hop and talk.
 - **Toolbar** (appears under the bot when the pointer is on it): Treat (candy), Pet (heart), Trick (wand), and More (pomodoro, size, launch at login, change bot, hide, quit; its first rows are the fullness and mood bars, with the mood face next to "Mood").
+- **Ghost Vision** (More menu, or 🎃 menu bar): see through the bot's shell, as on the landing page. It stays on across restarts. The Trick button then skips its own ghost trick.
 - **Pet**: treat it (+25 fullness, refused above 90), pet it or stroke its head with the cursor (+15 mood), or press Trick for a random spin, spark, Ghost Vision flash, startle or eye glow (+8 mood, never the same twice in a row). Fullness drops 1 per 6 minutes and mood 1 per 10 (twice as fast while hungry), even while the app is closed. When one is low the bot says so, at most once every 20 minutes.
 - **⌥⌘B** hides or shows it from anywhere. No permission prompt.
 - **Menu bar 🎃**: Show / Hide Bot, Start / Stop Pomodoro, Change Bot…, Size, Launch at Login, Quit.

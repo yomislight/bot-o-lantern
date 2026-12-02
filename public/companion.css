@@ -3,6 +3,10 @@ html:has(body.companion){background:#E3D4F7}
 body.companion{--bar:48px;--ink:#1E1630;--mute:#6B5E80;margin:0;height:100vh;height:100dvh;overflow:hidden;color:var(--ink);background:linear-gradient(180deg,#F1E9FB 0,#E3D4F7 58%,#D8C5F1 100%)}
 body.companion[data-kind="ghost"]{background:linear-gradient(180deg,#E6F7EF 0,#D3F0E4 58%,#C3E8D6 100%)}
 body.companion[data-kind="bat"]{background:linear-gradient(180deg,#FFEBDD 0,#FFDCC8 58%,#FFCDB1 100%)}
+body.companion[data-kind="mummy"]{background:linear-gradient(180deg,#FAF2E1 0,#F5E6C4 58%,#EBD8AD 100%)}
+body.companion[data-kind="cat"]{background:linear-gradient(180deg,#EDF2FC 0,#DCE6FA 58%,#CBD7F3 100%)}
+body.companion[data-kind="skeleton"]{background:linear-gradient(180deg,#FDECEF 0,#FADADF 58%,#F2C8CF 100%)}
+body.companion[data-kind="zombie"]{background:linear-gradient(180deg,#EEFAE4 0,#DDF5C9 58%,#CDEBB4 100%)}
 body.companion #stage{inset:0 0 var(--bar) 0;z-index:1;background:none}
 body.companion #stage canvas{cursor:pointer;touch-action:none}
 body.companion [hidden]{display:none!important}

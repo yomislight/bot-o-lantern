@@ -73,7 +73,7 @@ export function createEmotion(opts = {}) {
       case 1: spawn(n % 4 === 3 ? CANDY : HEART, 0.13 + j, 0.1, rm ? 0 : 0.16, rm ? 0 : 0.02, rm ? left : 1.6, 0.11); spawnT = 0.42; break;
       case 2: spawn(n % 2 ? QUEST : DOTS, 0.14, 0.1, rm ? 0 : 0.03, rm ? 0 : 0.01, rm ? left : 2.4, 0.12); spawnT = 2.5; break;
       case 3: spawn(CLOUD, 0, 0.14, 0, rm ? 0 : 0.01, Math.max(0.3, hold - t - 0.2), 0.17); spawnT = 99; break;
-      case 4: spawn(ZZZ, 0.14 + j, 0.08, rm ? 0 : 0.1, rm ? 0 : 0.03, rm ? left : 2.4, 0.11); spawnT = 1.4; break;
+      case 4: spawn(ZZZ, 0.14 + j, 0.08, rm ? 0 : 0.1, rm ? 0 : 0.03, rm ? left : 2.4, 0.11); spawnT = 2.5; break; // one at a time: the next appears after this one (2.4 s) is gone (R25.5)
       case 5:
         if (n === 0) spawn(BOLT, 0.12, 0.1, rm ? 0 : 0.05, 0, rm ? left : 0.9, 0.14);
         else spawn(SMOKE, j, 0.1, 0.18, 0.02, 1.2, 0.14);

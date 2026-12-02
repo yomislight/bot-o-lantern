@@ -435,3 +435,465 @@ A light virtual pet. All rules are pure helpers in `companion-core.js` (testable
   - glow: `ws.setGlowBoost(2.5)`, and back after 1.5 s to the normal value (1, or the night value from `isNight`)
   Before a new trick starts, the previous trick's timers are cleared and Ghost Vision and the glow are reset, so nothing can stay on. Reduced motion: none of the above except a small glow (`setGlowBoost(1.6)` for 1.5 s) and the line.
 - **Versions.** `companion-core.js` 4 (importers `companion.js`, `companion-desk.js`, `build.js`), `companion-desk.js` 3, `companion.css` 4, `i18n.js` 18, and the files that import it or a bumped module: `workshop.js` 20 (imports `i18n.js`), `companion.js` 10 (`companion.html`), `build.js` 17, `landing.js` 15, `embed.js` 16, `verify.js` 11, `robot.js` 40, with their HTML loaders (`build.html`, `index.html`, `embed.html`, `verify.html`, `play.html`, `bt4.html`).
+
+## 22. Seven kinds (2026-12-01 night)
+Requirement: R22. Authored without a shell, a browser or Blender: nothing here has been run. Claude Code does the asset split, the browser pass and the tuning (task 1j-15). Supersedes the "three kinds" wording of §2, §5 and §19 where they differ; those sections stay as history.
+
+### 22.1 What changes, by file
+| File | Change |
+|---|---|
+| `public/bots.js` | `KINDS` 7, `STAGE` 7, `FIELDS` kind `[7, 3]`, `WARDROBE` and `COSTUMES` for four kinds, `VERSION` 4, canonical prefix `bol4`, `traits` draws `pick(7)`, weekday helpers, `wallSerials()` (§23.2), re-measured tier comment |
+| `public/wardrobe.js` | six new builders, bowtie colours for four kinds, `FIT` entries for four kinds, `ANCHOR_K.faceY` entries |
+| `public/workshop.js` | `EYE_MODE` entries, `opts.kinds`, `ensureKind`, sparse `rigs`, arrival warm-up (§22.6) |
+| `public/build.html`, `build.js`, `build.css` | seven picker cards with images, Tonight badge, load progress on kind change, backdrop layers per kind |
+| `public/index.html`, `landing.js`, `landing.css` | chapter 01 with seven kinds, the wall section (§23) |
+| `public/companion.js`, `companion.css`, `embed.js` | `kinds: [recipe.kind]`; one gradient per kind |
+| `public/i18n.js` | kind, temper, name, dissect, costume, item, picker and wall copy |
+| `tools/asset-pipeline/split_bot.py` | argument guard accepts `mummy`, `cat`, `skeleton`, `zombie` |
+| `tools/asset-pipeline/source/`, `public/models/parts/` | four sources and four GLBs (Claude Code) |
+| `public/img/kind/`, `public/img/wall/`, `tools/wall/render.html` | pre-rendered images and the dev page that makes them (§23.3) |
+| `tests/props.test.mjs` | §22.11 |
+| `functions/api/*.js` | no edit (they import `bots.js` helpers whose signatures do not change) |
+
+### 22.2 Data (`bots.js`)
+```
+KINDS = ['pumpkin','ghost','bat','mummy','cat','skeleton','zombie']      // index = Monday..Sunday
+STAGE = ['#E3D4F7','#D3F0E4','#FFDCC8','#F5E6C4','#DCE6FA','#FADADF','#DDF5C9']
+FIELDS kind: ['kind', 7, 3]       // field bits 25 -> 26; 3 + 26 + 4 = 33 <= 36, six characters
+VERSION = 4                        // canonical string prefix bol4: bol4|<serial>|<kind>|<eye>|<finish>|<head>|<face>|<neck>|<hand>|<back>|<mood>
+```
+`isValidRecipe` is unchanged: it already checks each slot against the kind's own list, and the largest new list (4 items) fits the existing field sizes (head 8, face 4, neck 4, hand 8, back 4). `DEFAULT` stays `kind: 0` (pumpkin). A build code from version 3 fails the version check and decodes to `null`.
+
+Weekday helpers, pure, no `Date` unless one is passed:
+```
+kindOfWeekday(jsDay)   // jsDay 0 = Sunday ... 6 = Saturday  ->  (jsDay + 6) % 7      Sun -> 6 zombie, Mon -> 0 pumpkin
+weekdayOfKind(kind)    // kind index or name -> (index + 1) % 7                       the inverse, a JS weekday
+tonightKind(date = new Date())  // kindOfWeekday(date.getDay()), local time
+```
+They are inverse bijections, which property 14 checks. `tonightKind` is the only place that reads the clock; everything else takes the kind as an argument, so tests do not depend on the date.
+
+`traits(serial)`: the draw order is unchanged (kind, eye, finish, outfit, mood) and only `pick(3)` becomes `pick(7)`. Each draw still consumes one `rnd()` value, so every serial keeps its eye and its finish; the kind changes for most serials, and the outfit and mood are drawn from the same stream positions but through the new kind's list sizes, so they change too. Consequence: the legendary share stays exactly where it is (8.00 %, it depends on the finish draw only); the rare and common shares move and are re-measured (§22.9). Nothing is deployed, so no one sees the shuffle of serials.
+
+Wardrobe tables (`WARDROBE`) and costumes (`COSTUMES`) are exactly the lists in R22.6 and R22.7, in that order. Costume ids: mummy `explorer`, `bedtime`, `magician`; cat `witch`, `gentleman`, `snack`; skeleton `pirate`, `good_bones`, `beach`; zombie `chef`, `lab`, `party`. Item ids are snake_case, as the existing test requires.
+
+### 22.3 Wardrobe (`wardrobe.js`)
+New builders, each about 1 unit big, a few merged meshes (at most about 12), `MeshStandardMaterial` roughness 0.62, flat colours, no texture file. Origin at the attach point, `+y` up, `+z` toward the viewer.
+| id | Shape and colour (first estimate) | Anchor |
+|---|---|---|
+| `pith_helmet` | khaki dome, a narrow brim all round, a darker band, a small brass vent knob | `top` |
+| `pirate_hat` | black tricorn: three upturned brims, a cream trim line, a small cream skull dot on the front | `top` |
+| `eyepatch` | black oval patch with a thin strap across the head; a flat disc, so it must not hide the glowing eye of the kind it sits on | `face` |
+| `chef_hat` | white tall hat: a short band and three puffed lobes on top | `top` |
+| `spatula` | long wooden handle, a flat steel blade with three slots, held like the broom (vertical grip) | `handL` |
+| `fish` | small orange-pink fish with a tail fin, held by the tail in the hand; a clay look, no scales texture | `handL` |
+Colours are written once as constants at the top of the builder. `fish` and `spatula` follow the grip of `broom` and `cane` (`FIT` rotation), so the hand socket lines up.
+
+Bow tie colour per kind (the builder already takes the kind): mummy orange `#ff7a1a`, cat red `#d93b4b`, skeleton purple `#7d3cff`, zombie yellow `#f2c230`. These are first estimates; the aim is a colour that stands out against each body (teal, orange, black, purple).
+
+`FIT[kind][id]` for the four new kinds. Rule for the first pass, so that nothing sits at zero: seed every entry from the existing entry for the same id in the first kind of `KINDS` order that has it, then adjust. Head items on the mummy, skeleton and zombie start from the ghost's values (a round head with no baked hat); cat head items start from the bat's. New props have fresh numbers, written as first estimates. Camera fit (`wornFit`) already includes whatever is worn, so tall hats (chef, pith, pirate) stay in frame.
+
+`ANCHOR_K.faceY` (fraction of head height above the head box bottom, used for `face` anchored items such as the monocle, goggles, sunglasses and eyepatch): mummy 0.40, cat 0.38, skeleton 0.45, zombie 0.42 (first estimates; existing 0.35 pumpkin, 0.42 ghost and bat, and 0.42 stays the fallback).
+
+Item `none` handling, hidden slots and `GLB_ITEMS` are unchanged. The cat's `hat_witch` reuses the loaded GLB; `FIT.cat.hat_witch` is seeded from `FIT.ghost.hat_witch`.
+
+Baked props to respect, as in R19.6: the cat's tail and golden collar ring (cape and bell collar can clip them; the cape starts from the pumpkin's values and pushes out by the tail's depth), the mummy's wrapped body and chest core, the skeleton's ribcage and heart (the cape sits on the back, away from the chest), the zombie's patched shirt. The cat's `back` slot has only the cape, and the skeleton's `angel_wings` use the ghost's entry as a start.
+
+### 22.4 Assets and pipeline (Claude Code)
+Same route as the other kinds: a concept image in the jelly style (`tools/asset-pipeline/gen_concept.py`), image-to-3D (`i3d_run.py`), then `split_bot.py` in Blender with the new kind name as the fourth argument, exporting `public/models/parts/<kind>.glb`.
+- Sources: `tools/asset-pipeline/source/<kind>_jelly_concept.png` and `<kind>_jelly_trellis.glb` for `mummy`, `cat`, `skeleton`, `zombie`.
+- `split_bot.py`: line 27's guard becomes `a[3] not in ('pumpkin', 'ghost', 'bat', 'mummy', 'cat', 'skeleton', 'zombie')`, and the usage strings on lines 2 and 28 list all seven. Size env overrides (done in 1j-5): `TRI_BUDGET` (default 40000), `DRACO=1` (Draco export, level 7, quantization 14/10/12) and `MAX_MB` (default 2.5, the 512 px texture retry). The raw meshes of the new kinds (about 480k faces, thin bandage layers) break at the 40k budget, so they are split with `DRACO=1 TRI_BUDGET=200000 MAX_MB=4` from the raw GLB. The mummy and the zombie also need `SKIP_CUT_EXTRAS=1` (skip pieces cut through by the head cut; add pieces sitting on the head, see the script header), and the zombie `HEAD_MAXW=0.62`. Kind-specific branches (fused arms on the pumpkin and bat, separate head on the ghost) keep their conditions; the four new kinds take the generic path first, and the splitter's own preview images show whether a kind needs a branch (the cat's baked tail may need to stay with the body, the mummy's head wraps may touch the shoulders).
+- Node contract as `parts.md`: `part_head`, `part_body`, optional arms, sockets `socket_head`, `socket_back`, `socket_hand_R`, `socket_hand_L`, `socket_hat`. The cat has no wings, so `socket_back` sits on its spine, above the tail's root.
+- Each GLB under 4 MB, Draco, aim about 2 MB. If a kind is too large, decimate before the split (not after, to keep the node contract), as for the first three.
+- PROVENANCE.md: a dated entry for the four concept images and four image-to-3D runs. Extend only.
+- Ghost-style faces: the mummy, skeleton and zombie have a baked glowing eye or socket. The eye-glow shader multiplies that, so eye colour changes recolour the glow but not the baked highlight (R19.5 keeps the textures).
+
+### 22.5 Eye glow and anchors (first estimates)
+`EYE_MODE` (0 bright texels glow, 1 dark texels glow), chosen from the descriptions in R22.3 without seeing the meshes:
+| Kind | Mode | Reason | Check on a screenshot |
+|---|---|---|---|
+| mummy | 1 | the head is cream, so a bright rule would light the whole bandage; the dark eye and the pupil are the dark texels | the orange eye must not go black; if it does, add it to the mask |
+| cat | 0 | green eyes are the brightest texels on a black head | whisker and nose highlights must not glow |
+| skeleton | 1 | the skull is white, so the dark sockets and the dark gaps of the grin are the dark texels | the grin gaps must not glow (the region box limits it to eye height) |
+| zombie | 1 | the head is bright lime, the purple eye is darker | stitches and the winking eye must not glow |
+The region box in the shader (front of the head, eye height) already restricts the mask. `uYel` (the pumpkin's khaki-yellow rule, §20.2) stays pumpkin-only. Tuning is done on screenshots at `?perf=1` with the hero and lab lights. `faceY` values are in §22.3.
+
+### 22.6 Loading strategy (`workshop.js`)
+Today `loadKinds` loads every kind with `Promise.all`, then `buildRig` builds all rigs and `warm()` compiles everything once. With seven kinds that is about 14 MB and seven texture uploads before the first frame, so it changes to "load what is asked for, then the rest on demand".
+
+**API**
+```
+createWorkshop(container, { kinds: [i, ...], ... })   // kinds to load before resolving; default [DEFAULT.kind]; onProgress covers these only
+ws.ensureKind(i)  -> Promise<boolean>                 // true when the kind is built and compiled; false on failure; never rejects; de-duplicated
+ws.kindState(i)   -> 'idle' | 'loading' | 'ready' | 'failed'
+ws.events: 'kindloading' {kind}, 'kindprogress' {kind, p}, 'kindready' {kind}, 'kindfail' {kind}
+ws.thumbnail(kind, size) -> canvas | null             // new; only for a ready kind
+ws.thumbnails(size)                                    // unchanged, now returns the ready rigs only; the lab no longer calls it
+```
+**State.** `rigs` stays a dense array of built rigs (every existing loop over it stays valid). A new `rigAt = new Array(KINDS.length).fill(null)` indexes them by kind. `switchRig(idx)` and the recipe code read `rigAt[idx]`. `kdata` becomes per-kind, created by `loadKind(i)`.
+**Loader.** One `GLTFLoader` and one `DRACOLoader` live as long as the workshop (the Draco loader is no longer disposed after the first load); `dispose()` frees them. The GLB wardrobe items (`hat_witch`) still load once with the first batch, because the ghost and the cat wear it. `loadKind(i)` reports `p` from the loader's progress callback (indeterminate steps if the length is unknown) as `kindprogress`.
+**Arrival** (runs once per kind, after its GLB is parsed, before it can be shown): `analyse` and `buildRig` as now, then `hookGain` on its materials, `renderer.initTexture` for its textures, `bloomAdd(rig.group)` (the part of `setupBloom` that classifies objects, factored out so the bloom lists grow without a full scene traverse), then `warmRig(rig)`: hide every other rig, set every finish and Ghost Vision on this rig's meshes, `renderer.render` and `renderBloomed(0)` for each (the same passes as `warm()`, whose body is now `warmRigs(rigs)`), restore. It returns when the compile is done, so a kind is never visible before it is compiled.
+**Programs.** The program cache key does not include geometry, so a new kind only adds programs when its materials differ (a map or flag the others lack). `progBase` is advanced by what each arrival compiled, and the overlay shows `programs N (+0 since load, arrivals +M)`. The requirement is `+0 since load` after every kind has been shown once; Claude Code reads `window.__perf.programsSinceLoad` after cycling all seven in the lab and on the landing.
+**Showing a kind that is not ready.** `setRecipe(rec)` for a kind with no rig sanitizes the recipe, stores it as `pending`, starts `ensureKind`, emits `kindloading`, and returns the sanitized recipe without changing the stage, so the previous bot stays and no blank frame appears. A later `setRecipe` for a ready kind clears `pending` (the last request wins). When the kind is ready, `pending` is applied with its original options and `kindready` fires. On failure, `kindfail` fires and `pending` is dropped.
+**Page side.** Lab and landing show a slim bar (`#kindLoad`, CSS variable `--p`, same look as `#loader`) and a live-region line (`pick.loading`, `{kind}` localised) on `kindloading` and `kindprogress`, and hide it on `kindready` and `kindfail`; on failure the live region says `pick.err`. The lab moves to step 2 only after `ensureKind` resolves true, so the step never opens on a blank stage.
+**Prefetch.** Lab: `pointerenter` and `focus` on a picker card call `ensureKind` once for that kind (skipped when `navigator.connection?.saveData`). Landing: while chapter 01 shows kind `k`, `ensureKind(k + 1)` runs (same data-saver rule), and the first batch is `kinds: [0]`. Companion, embed and the overlay pass `kinds: [recipe.kind]`.
+**Memory.** Each ready kind keeps its GLB's geometry and one 2048 texture on the GPU. Seven kinds is the worst case after a full tour. No eviction is built in; if Claude Code measures trouble on phones, evict the least recently shown kind beyond four (programs stay cached, only geometry and texture go).
+**Perf overlay and `debugInfo`** list `kinds: ['pumpkin:ready', ...]`.
+
+### 22.7 Picker and landing layout
+Picker (`build.html` step 1, `.pick-grid`, `.pick-card`): each card is a button on its stage colour holding the pre-rendered image (`<img>`, `width` and `height` set, `alt=""` because the name is beside it), the weekday (`wall.day.<i>`), the kind name, and for tonight's kind a pill `pick.tonight`. The card's accessible name reads "<kind>, <weekday>" plus ", Tonight".
+| Width | Layout |
+|---|---|
+| 1280 px | one row of seven cards, each about 150 px wide (grid `repeat(7, minmax(0, 1fr))`, gap 12, container `min(1180px, 100%)`), image about 126 px square. Fits above the summon link at 800 px height |
+| 800 px | four cards, then three, centred (grid `repeat(4, minmax(0, 1fr))`, last row centred with `justify-content` on a flex wrap), image about 150 px |
+| 375 px | a single column of seven rows, `104px 1fr` as today but with a 72 px image and a row height of at most 84 px, so the list is about 620 px; the step scrolls vertically if the screen is shorter. No horizontal scroll |
+`build.css` also gets one backdrop layer per new kind (the existing three layers crossfade by `body[data-kind]`), and `companion.css` one gradient per new kind from the same `STAGE` values.
+
+Landing chapter 01 (`index.html` `#c1`, `landing.js` case 1): seven `<li>` rows in `#headRows`, each `<b class="sp-n">` reading "Mon · Pumpkin" (two `data-i18n` spans, so it re-renders on `langchange`) and `<em class="sp-t" data-i18n="land.sp.<kind>">`. `--len` goes from 250 to 600 (about 86 vh per kind, the first three had about 83). `kind = min(6, floor(p * 7))`, `loc` is the fraction inside that kind's seventh. Camera tables, first estimates: `az` base `[-0.4, 0.15, -0.15, 0.2, -0.25, 0.1, -0.2]`, and the pull-back `fit` `[1, 1.4, 1.22, 1.3, 1.2, 1.3, 1.25]` (desktop only), tuned on a screen. `ANCHOR[1]` (rail click) stays 0.05. At 375 px only the active row is shown (`#headRows li:not(.on)` hidden at 760 px and under) so seven rows never push the copy out of the lower half.
+The copy that says three changes to seven (`land.1.b`, `pick.sub`). `land.t.legendary` ("Golden pumpkin, holographic ghost, glow-in-the-dark bat") describes finishes and stays.
+
+### 22.8 Copy (`i18n.js`)
+All keys are paired zh and en, no exclamation marks, no brands or film titles. Entries use the existing `['key', zh, en]` shape.
+- Kind names: `build.kind.mummy` 木乃伊 / Mummy, `build.kind.cat` 黑貓 / Black Cat, `build.kind.skeleton` 骷髏 / Skeleton, `build.kind.zombie` 殭屍 / Zombie.
+- Tempers (`land.sp.*`, one line, same voice as the existing three):
+  - mummy: 「裹得很緊，話很少，拆開才有驚喜。」 / "Wrapped tight, few words, worth unwrapping."
+  - cat: 「優雅，獨立，絕對不是你的寵物。」 / "Elegant, independent, certainly not your pet."
+  - skeleton: 「骨子裡很樂觀，笑起來每顆牙都在。」 / "Optimistic to the bone, grins with every tooth."
+  - zombie: 「慢吞吞，有點傻，但很認真。」 / "Slow, a little goofy, entirely sincere."
+- Dissect lines (`dx.spec.head.<kind>`, `dx.spec.body.<kind>`, `dx.spec.arms.<kind>`; the gold and holo lines are generic and stay):
+  - mummy: 「木乃伊皮層：60% 是繃帶，40% 是沒說出口的話」「纏身：一層又一層，拆到一半就後悔」「纏手臂：繃帶打了蝴蝶結，保固三千年」 / "Mummy cortex: 60% gauze, 40% things left unsaid" "Wrapped torso: layer after layer, regret halfway through" "Wrapped arms: bandage bows, three-thousand-year warranty"
+  - cat: 「貓咪皮層：80% 是傲嬌，20% 是追光點」「貓身：柔軟，圓潤，尾巴自有主張」「貓掌手臂：專門把東西推下桌」 / "Cat cortex: 80% attitude, 20% chasing light dots" "Cat torso: soft, round, tail with opinions" "Paw arms: dedicated to pushing things off tables"
+  - skeleton: 「骷髏皮層：0% 腦，100% 笑容」「肋骨身：每一根都數過，還是少一根」「骨手臂：揮手時會喀啦響」 / "Skull cortex: 0% brain, 100% grin" "Rib torso: counted every rib, still one short" "Bone arms: rattle when waved"
+  - zombie: 「殭屍皮層：縫了十二針，還在慢慢想事情」「補丁身：補丁比衣服還多」「軟綿手臂：抬到一半會想想為什麼」 / "Zombie cortex: twelve stitches, still thinking it over" "Patched torso: more patches than shirt" "Floppy arms: pause mid-lift to wonder why"
+- Names: `name.pre.<kind>` and `name.suf.<kind>`, six entries each in both languages, joined by `|` like the existing lists. Themes (the writer picks the words, original, short, friendly): mummy (gauze, wrap, linen, sand, tomb, scarab; suffix bandage-like or ancient-but-cute), cat (velvet, whisker, midnight, mochi, soot, purr; suffix mew, paws, tail, bell), skeleton (rattle, chalk, bony, ivory, marrow, clack; suffix bones, rib, jaw, joint), zombie (moss, lumpy, mellow, stitch, groggy, pudding; suffix lurch, patch, shuffle, stitch, nap, mumble; no gore). Same length in zh and en.
+- Costume names: `costume.<kind>.<id>` for the twelve costumes, from R22.7.
+- Items: `item.pith_helmet` 探險帽 / Pith helmet, `item.pirate_hat` 海盜帽 / Pirate hat, `item.eyepatch` 眼罩 / Eyepatch, `item.chef_hat` 廚師帽 / Chef hat, `item.spatula` 鍋鏟 / Spatula, `item.fish` 小魚 / Fish. Property 10 (§19.10) requires them, and no orphan `item.*` key may remain.
+- Picker: `pick.tonight` 今晚 / Tonight, `pick.loading` 「正在載入{kind}」 / "Loading {kind}", `pick.err` 「{kind} 載入失敗，先回到原本的角色」 / "Could not load {kind}. Staying with the one on stage". `pick.sub` and `land.1.b` say seven: 「七個完整的角色，一週七晚各一個。客製都在角色內完成。」 / "Seven whole characters, one for every night of the week. You customise inside the one you pick." and 「南瓜、幽靈、蝙蝠、木乃伊、黑貓、骷髏、殭屍。七個完整的角色，各有各的脾氣。」 / "Pumpkin, ghost, bat, mummy, cat, skeleton and zombie. Seven whole characters, each with a temper of its own."
+- Weekdays: see §23.8 (they serve the picker, the landing rows and the wall).
+- `build.css` line 28's comment ("three characters load") and `pick.sub` are the only other places that count characters.
+
+### 22.9 Rarity after seven kinds (to be measured)
+Legendary stays 8.00 % (the finish draw is unchanged, §22.2). Rare and common move because each kind's lists differ in size: a free mix draws a slot from the whole list, the zombie's back is always empty, the cat and mummy have single-item face and back slots, and the skeleton has the most items. Procedure for task 1j-15: run the same script as for §19.4 over serials 0..9999 with the seven kinds, record common, rare and legendary here, set `TARGET` in `tests/props.test.mjs` to the measured values, update the comment above `FINISH_CUTS` in `bots.js`, and keep the tolerances (±2 points, legendary ±1.5). The kind share bounds in that test change from 0.28..0.39 to `1/7 ± 0.03` (0.113 to 0.173). The costume share bound (0.46 to 0.56) is re-measured the same way. If rare moves by more than 6 points, report it as an open question instead of adjusting the rule.
+Measured by Claude Code over serials 0..9999 with the seven kinds (2026-12-01 night, task 1j-15): **common 48.36 %, rare 43.64 %, legendary 8.00 %**; whole costumes 50.30 %. Rare moved by +3.7 points against the three-kind numbers of §19.4 (39.94 %), under the 6-point limit, so the rule (rare = score ≥ 4) is unchanged. Legendary did not move, as predicted. `TARGET` in `tests/props.test.mjs` holds these numbers and the rare and common tolerance is back to 0.02 (71 tests pass).
+
+### 22.10 Other surfaces
+- `companion.html` (`companion.js` line 119) and `embed.js` call `createWorkshop(..., { kinds: [recipe.kind] })`. The recipe is resolved before the workshop, so no other kind is fetched. Task 1j-15 checks the network panel: one kind GLB, plus `hat_witch.glb` (the first batch always loads the GLB wardrobe items; the file is small).
+- The desktop pet and the Mac app need no change: they render whatever kind the code says (R21).
+- `verify.html` has no 3D. `claim.js` (cover card, chat avatar) takes `STAGE[kind]` already.
+- `localName`, `claim` rows, cover chips and the dissect list work from the tables above. `localName` uses `name.pre.<kind>` and `name.suf.<kind>`, so a kind without them returns an empty word; property 13 guards that.
+- Share view: `build.html#s=<serial>` loads `traits(serial).kind` through `ensureKind` before showing the claim screen, so the bot never shows as a blank stage.
+
+### 22.11 Added properties
+11. `decode(encode(r))` equals `r` for every valid recipe of every kind (the recipe generator draws all seven kinds, and slot values are clamped to the kind's list). Every wardrobe list fits its `FIELDS` size, every costume item exists in its kind's slot list and each kind has exactly three costumes (extends §19.10.9). The single-item exceptions in the sanity test (`oneIsFine`) and the hidden-slot list are updated to match R22.6: single-item slots `mummy.face`, `mummy.back`, `cat.face`, `cat.back` are added, hidden slots are `bat.back`, `ghost.face`, `zombie.back`.
+12. Over serials 0..9999, each kind's share is within `1/7 ± 0.03`, and every kind occurs. Legendary share is within the old tolerance of 8 %. Rare and common are within the re-measured targets (§22.9).
+13. Every kind has `build.kind.<kind>`, `land.sp.<kind>`, `name.pre.<kind>` and `name.suf.<kind>` (six entries each, equal in zh and en), `dx.spec.head|body|arms.<kind>`, `STAGE`, a wardrobe and three costumes with `costume.<kind>.<id>` copy, and `pick.tonight`, `pick.loading`, `pick.err` exist. `STR.zh` and `STR.en` key sets stay equal.
+14. `kindOfWeekday` maps 0..6 onto the seven kinds without repeats; `weekdayOfKind(kindOfWeekday(d)) === d` for every `d`; `kindOfWeekday(weekdayOfKind(k)) === k` for every kind; Monday (1) is pumpkin and Sunday (0) is zombie; `tonightKind(new Date(2026, 11, 1))` is ghost (1 December 2026 is a Tuesday).
+
+### 22.12 Risks
+| Risk | Mitigation |
+|---|---|
+| A new GLB splits badly (the cat's tail, the mummy's wraps fused to the shoulders) | `split_bot.py` preview images per kind; keep the tail with the body; decide per kind in the first run and log it |
+| Eye glow lights the wrong texels (bright bandage, white skull) | `EYE_MODE` and region box are per kind; tune from screenshots; a kind may need a custom mask as a last resort |
+| Arrival compile adds programs | Measure; report arrival programs separately; the overlay keeps `+0 since load` meaningful |
+| Seven textures on a phone GPU | Load only what is shown; optional eviction beyond four kinds |
+| The user scrolls fast through chapter 01 | Latest-request-wins `pending`, the previous bot stays, the slim loader shows; prefetch only the next kind |
+| Picker images missing on first deploy | The card works without them (stage colour and name); task 1j-15 renders them before any deploy |
+| Item clipping on new heads (chef hat on a lime head, pith helmet on bandages) | `FIT` seeded from the nearest existing entry, then tuned per kind in the browser pass |
+| `traits` shuffle breaks something that pinned old serials (docs, tests, README) | Search for pinned serials and old build codes in tests, README and PROVENANCE before 1j-13 is closed |
+| Weekday helpers read the local clock | Only `tonightKind` does, and callers show the result as a label, never as data stored in a recipe or code |
+
+### 22.13 Versions
+Bump every changed module import by one from its current value, and the loaders of anything that imports it: `bots.js` (imported by `workshop.js`, `build.js`, `landing.js`, `companion.js`, `embed.js`, `verify.js`, `claim.js` where present), `wardrobe.js` (imported by `workshop.js`), `workshop.js` (imported by `build.js`, `landing.js`, `companion.js`, `embed.js`), `i18n.js` (imported by `workshop.js`, `landing.js`, `build.js`, `companion.js`, `companion-desk.js`, `embed.js`, `verify.js`, `robot.js`; `robot.js` itself is loaded by `play.html` and `bt4.html`), `build.js` and `build.css` (`build.html`, and `build.css` is also linked by the companion, verify and embed pages), `landing.js` and `landing.css` (`index.html`), `companion.js` and `companion.css` (`companion.html`), `embed.js` (`embed.html`). New files start at `?v=1`: `wall.js`. GLB URLs carry their own `?v=1` (`PART_URL` in `workshop.js`), so the four new files need no bump, and the three existing ones are not touched.
+
+## 23. Bot wall (2026-12-01 night)
+Requirement: R23. A 2D landing section of 35 bots: the first serials of each weekday kind, as images that link into the lab. Authored without a shell, a browser or Blender.
+
+### 23.1 Files and markup
+| File | Role |
+|---|---|
+| `public/wall.js` (new, `?v=1`) | builds the columns and tiles from `wallSerials()`, handles Tonight, shuffle, the narrow layout and `langchange`. Imports `bots.js` and `i18n.js` only, so the wall works even if WebGL fails |
+| `public/index.html` | the `#wall` section between `#c5` and `#c6`; `<script type="module" src="wall.js?v=1">` next to `landing.js`; the `.prog` end label `05` becomes `06` |
+| `public/landing.css` | wall styles (a block at the end, "wall"), the `#stage` fade variable |
+| `public/landing.js` | measures `#wall`, writes `--wall`, pauses the render loop, adds the rail entry and progress `06` (§23.6) |
+| `tools/wall/render.html` | dev-only renderer of the tile images (§23.3) |
+| `public/img/wall/<serial>.webp`, `public/img/kind/<kind>.webp` | images, made by Claude Code |
+
+```html
+<section class="wall" id="wall" aria-labelledby="wallT">
+  <div class="wall-in">
+    <p class="label"><span class="no">06</span><i class="rule"></i><span data-i18n="wall.c"></span></p>
+    <h2 class="ch-title" id="wallT" data-i18n-html="wall.t"></h2>
+    <p class="ch-body" data-i18n="wall.b"></p>
+    <div class="wall-bar"><button type="button" class="btn btn-line" id="wallShuffle" data-i18n-aria="wall.shuffle.aria"><span data-i18n="wall.shuffle"></span></button></div>
+    <div class="wall-cols" id="wallCols"></div>
+  </div>
+</section>
+```
+`wall.js` fills `#wallCols`:
+```html
+<section class="wcol" data-kind="mummy" data-tonight="1" aria-labelledby="wc3">
+  <h3 class="wcol-h" id="wc3"><span class="wd">Thu</span><span class="wk">Mummy</span><b class="wtn">Tonight</b></h3>
+  <ul class="wtiles">
+    <li><a class="tile" href="build.html#s=1234" data-tier="rare" style="--stage:#F5E6C4" aria-label="Wisp Gourd, Tomb Explorer, serial 1234, rare. Open in the lab.">
+      <img src="img/wall/1234.webp" width="320" height="320" loading="lazy" decoding="async" alt="Wisp Gourd">
+      <span class="t-serial">#1234</span><i class="t-dot" aria-hidden="true"></i>
+      <span class="t-info" aria-hidden="true"><b>Wisp Gourd</b><em>Tomb Explorer</em></span>
+    </a></li>
+  </ul>
+</section>
+```
+`.wtn` exists only on tonight's column. Names come from `localName(traits(serial), getLang())`; costume from `costumeOf` (`costume.<kind>.<id>`), `wall.mix` when the outfit is a free mix of items, `wall.bare` when nothing is worn; tier text from `claim.tier.<tier>`. The link is `build.html#s=<serial>` (the share route of R4.4, which opens the claim view). `wall.js` re-runs its render on `langchange`, on the narrow media query changing and after a shuffle (it reuses the same `<img>` nodes by serial, so no image is requested twice).
+
+### 23.2 `wallSerials()` (`bots.js`, pure)
+Returns a flat array of 35 serials: kind-major, five per kind in `KINDS` order, ascending inside each kind. Deterministic: it uses only `traits`, `tierOf`, `KINDS` and constants.
+```
+WALL_PER_KIND = 5, WALL_MIN_LEGENDARY = 3
+for each kind k in KINDS order:
+  scan serials 1, 2, 3, ... with traits(s).kind === k      // 0 is never used; one shared scan pointer per kind
+  column[k] = the first five matches
+// rare rule, kinds in KINDS order
+for each k with no tile of tier 'rare' in column[k]:
+  r = next serial after the column's scan pointer with traits(r).kind === k and tierOf === 'rare'
+  replace the last 'common' tile of column[k] by r        // a column without a rare tile has no 'rare' to lose; if it has no 'common' tile, replace its last tile
+// legendary rule
+while legendary count < 3 and some kind can still change:
+  k = the first kind in KINDS order whose column has no 'legendary' tile (if every column has one, stop)
+  l = next serial after k's scan pointer with traits(l).kind === k and tierOf === 'legendary'
+  replace the last 'common' tile of column[k] by l; if there is none, the last 'rare' tile when the column keeps at least one other rare tile; otherwise skip this kind for this round
+sort each column ascending; concatenate
+```
+Properties it keeps: 35 distinct serials (each serial has one kind, and the pointer only moves forward), every column has at least one rare tile, at least three legendary tiles on the wall (the legendary share is 8 %, so about 2.8 are expected naturally and the rule rarely changes more than one column), columns ascending. If a scan reaches 9999 without a match the function stops looking and returns the best it has (this cannot happen in practice: a legendary kind-k bot is about 1 % of serials). The result is cached in a module variable. The tile images depend on it, so a change to `traits`, `tierOf`, a wardrobe list or a costume after the render makes the images stale; the render page always reads the live function, and property 17 fails when an image is missing.
+
+### 23.3 Rendering the tiles (`tools/wall/render.html`, dev only)
+The page is not under `public/`, not deployed, and not linked. Claude Code runs a small dev server that serves `public/` at `/`, serves `tools/` at `/tools/`, and accepts `POST /save?name=<name>` with a data URL as body; writing and converting the files is not part of this spec.
+1. `<base href="/">` first, so `models/parts/...` resolves as it does on the site; the same importmap as `build.html` (three 0.170.0 from the CDN); then a module script importing `/bots.js`, `/workshop.js`.
+2. `createWorkshop(stage, { embed: true, theme: 'lab', interactive: false, stitchIntro: false, kinds: [0] })`. Query: `?size=320` (default 320), `?only=wall`, `?only=kinds` or `?only=<serial>`.
+3. For each kind `k` in order: `await ws.ensureKind(k)` (false: log, add to `failed`, continue). For each serial of that kind from `wallSerials()`: `ws.setRecipe(traits(serial), { animate: false })`, `ws.wakeNow()`, wait two frames (with a 60 ms timer as fallback because rAF does not fire in a hidden tab), `ws.renderNow()`, `const c = ws.snapshot(size)`, then `POST /save?name=<serial>` with `c.toDataURL('image/png')`. `snapshot` draws the bot alone, transparent, at rest, awake, with what is worn included in the camera fit, using the live renderer, so tone mapping matches the screen.
+4. After the wall serials, the seven picker images: `ws.setRecipe({ ...DEFAULT, kind: k }, { animate: false })`, `ws.snapshot(360)`, `POST /save?name=kind_<kind>`.
+5. Names are checked on the page (`/^(\d{1,4}|kind_[a-z]+)$/`), a failed POST is retried once and then stops the run with a visible message. The page lists what it has sent, sets `document.title = 'done'` and `window.__wallDone = { ok, failed: [...] }` so a headless run can wait for it.
+6. Claude Code converts each PNG to webp (quality about 80, alpha kept) into `public/img/wall/<serial>.webp` and `public/img/kind/<kind>.webp`, and checks the total: wall tiles under 1.2 MB (about 30 KB each), picker images under 300 KB.
+
+### 23.4 Tile UI (`landing.css`)
+- Tile: `aspect-ratio: 1`, `border-radius: 16px`, background `linear-gradient(180deg, color-mix(in srgb, var(--stage) 60%, #fff), var(--stage))` (the `--stage` custom property is set per tile from `STAGE[kind]`), image `object-fit: contain`, `transition: transform .18s, box-shadow .18s`.
+- Serial: bottom-left, 11 px, tabular numbers, dark ink (`#2a1c44`) on the stage colour. Tier dot: top-right, 10 px. Shape carries tier as well as colour: common a small circle in muted grey-violet, rare a diamond in `--accent2` purple, legendary a four-point star in gold (`#ffc247`); shapes by `clip-path`. Legendary shimmer: a 3 s `background-position` sweep on the dot plus a soft gold `box-shadow` pulse on the tile border; `@media (prefers-reduced-motion: reduce)` removes both and keeps the gold dot.
+- Hover and `:focus-visible`: `transform: translateY(-4px)`, a stronger shadow, and `.t-info` (name over costume, 12 px and 11 px, on a translucent night panel) slides up over the bottom of the tile. `@media (hover: none)` shows `.t-info` below the image all the time instead, so touch visitors see names. Reduced motion: no transform and no slide; the info appears and disappears without transition.
+- Focus ring: the site's own (orange outline with the purple outer shadow), offset 3 px. Tiles are `<a>` elements, so Tab, Enter and the browser's own link behaviour work.
+- Column: `.wcol` has a quiet border; `data-tonight="1"` gets an orange border, a faint orange fill and the `.wtn` pill. Header: weekday abbreviation (`wall.day.<i>`) in the accent colour, kind name (`build.kind.<kind>`) beside it.
+- Shuffle: `#wallShuffle` is an ordinary outlined button, `aria-label` from `wall.shuffle.aria`, no live-region announcement. Each press shuffles each column with Fisher-Yates and `Math.random` (display order only; this is the one place in the wall that may use randomness), reappends the existing `<li>` nodes in the new order, and plays a 160 ms opacity settle on the tiles (none under reduced motion). Pressing it again reshuffles. Language change or the narrow query re-renders from the shuffled order (kept in a module variable); reload restores the default order.
+
+### 23.5 Layout at three widths
+| Width | Layout |
+|---|---|
+| 1280 px | `.wall-in` width `min(1240px, 100% - 96px)`; `.wall-cols` is `grid-template-columns: repeat(7, minmax(0, 1fr))`, gap 14 px, so a column is about 157 px and a tile about 145 px; one column is about 1000 px tall (header 56 + five tiles of about 185 with their gaps). Title block above: label, title at the chapter title size, one line of copy, the Shuffle button right-aligned on the title row |
+| 800 px | container padding 24 px; same seven columns, gap 8 px, a column about 100 px and a tile about 94 px; header shows the abbreviation over the kind name at 12 px; serial 10 px; `.t-info` text ellipsised to one line; the Tonight pill shrinks to 9 px text on its own line (the header still says Tonight) |
+| 375 px (anything up to 760 px) | `.wall-cols` becomes a horizontal scroll strip: `display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 12px; padding-inline: 20px; overscroll-behavior-x: contain`, each `.wcol` is `flex: 0 0 78vw; scroll-snap-align: start` so the next column peeks in. Inside a column the five tiles are a two-column grid (three rows, the last cell empty), so a column is about 560 px tall. DOM order is tonight first, then the following nights wrapping round (Thu, Fri, Sat, Sun, Mon, Tue, Wed on a Thursday), so keyboard order matches the visual order. The page itself never scrolls horizontally (`.wall` has `overflow-x: clip`, the strip scrolls inside it). `.t-info` is always visible under the image |
+Desktop order is always Monday to Sunday, whatever tonight is.
+
+### 23.6 Landing integration (`landing.js`, `landing.css`)
+- `measure()` also stores `wallTop` and `wallBottom` (absolute). `outroTop` is measured as now, after the section is inserted, so the outro logic shifts with it.
+- `sync()` computes `wallK` from the wall's rectangle: it rises from 0 to 1 as the top of the wall passes from 85 % to 25 % of the viewport height, and falls again from 1 to 0 as the bottom passes from 90 % to 30 %. It writes `--wall` on `body` and, on a change of `wallK >= 0.98` only, calls `ws.setPaused(true | false)` (the loop stops while nothing of the bot shows, and starts again for the outro). `landing.css`: `#stage { opacity: calc(1 - var(--wall, 0)); }`, with no CSS transition (scroll-linked).
+- `act` is untouched by the wall (it stays 5 until the outro), so chapter 05's gold finish and camera stay as they are when the bot fades back in.
+- Rail and progress: `buildRail` appends a seventh button after the chapter buttons, labelled by `wall.c` through `data-i18n-aria`, number `06`, scrolling to `wallTop - header height`. `progNo` shows `06` while `y >= wallTop - 0.5 vh` and `y < outroTop - 0.5 vh`. The progress bar's end label in `index.html` is `06`.
+- Reduced motion: nothing here is time-based, so it needs no branch.
+
+### 23.7 Performance
+No WebGL, no shader program and no `poke()` from the wall. 35 images, each lazy (`loading="lazy"`), `decoding="async"`, fixed `width` and `height` plus `aspect-ratio`, so there is no layout shift. Target under 1.2 MB in total (about 30 KB each at webp quality 80; lower the quality to 70 if the total is over). Shuffle moves existing nodes only. One `matchMedia` listener and the `langchange` handler. The picker images (`public/img/kind/`, 7 files, about 40 KB each) are fetched by the lab only.
+
+### 23.8 Copy (`wall.*`, paired zh and en)
+| Key | en | zh |
+|---|---|---|
+| `wall.c` | The wall | 牆 |
+| `wall.t` | Seven nights,<br>thirty-five bots. | 一週七晚，<br>三十五隻 bot。 |
+| `wall.b` | One character for every night of the week, five of each. Open one to see it in the lab. | 一週七晚各有一個角色，每個五隻。點開一隻，就能在組裝台看到它。 |
+| `wall.tonight` | Tonight | 今晚 |
+| `wall.shuffle` | Shuffle | 洗牌 |
+| `wall.shuffle.aria` | Shuffle the bots in each column | 打亂每一欄裡 bot 的順序 |
+| `wall.open` | {name}, {costume}, serial {serial}, {tier}. Open in the lab. | {name}，{costume}，序號 {serial}，{tier}。在組裝台打開。 |
+| `wall.col` | {day}, {kind} | {day}，{kind} |
+| `wall.mix` | Your own mix | 自由混搭 |
+| `wall.bare` | No costume | 沒有服裝 |
+| `wall.day.0` to `wall.day.6` | Mon Tue Wed Thu Fri Sat Sun | 週一 週二 週三 週四 週五 週六 週日 |
+| `wall.dayl.0` to `wall.dayl.6` | Monday to Sunday | 星期一 到 星期日 |
+`wall.day.*` also feed the landing rows and the picker cards, and `pick.tonight` equals `wall.tonight` in text (two keys so the picker can change on its own). Index 0 is Monday (the same order as `KINDS`). The tier word reuses `claim.tier.common|rare|legendary`. No exclamation marks. The i18n parity test covers all of them.
+
+### 23.9 Added properties
+15. `wallSerials()` returns 35 distinct integers in 1..9999; slice `[5k, 5k + 5)` are exactly the serials with `traits(s).kind === k`, for each `k` in `KINDS` order.
+16. Every column has at least one serial whose `tierOf(traits(s))` is `rare`, and the wall has at least three `legendary` serials.
+17. Two calls return deep-equal arrays; each column is ascending; serial 0 never appears. When `public/img/wall/` exists, every wall serial has `public/img/wall/<serial>.webp` and every kind has `public/img/kind/<kind>.webp` (skipped, with a note, when the folder does not exist yet).
+18. `STR.zh` and `STR.en` hold the same `wall.*` keys (the parity test); `wall.day.0..6` and `wall.dayl.0..6` exist; no `wall.*` string contains `!` or `！`.
+
+### 23.10 Risks
+| Risk | Mitigation |
+|---|---|
+| Images go stale after a later change to `traits`, `tierOf` or a wardrobe list | The render page reads the live `wallSerials()`; property 17 fails on a missing file; re-render is one run |
+| 35 images exceed 1.2 MB | webp quality 70, or 256 px source (the tile shows at most 157 px, so 2x is 314) |
+| 100 px tiles at 800 px are too small to read | Serial and name shown on hover or focus; at 800 px only. If it still fails in the browser pass, switch the wall to the swipe layout up to 900 px |
+| Horizontal strip fights vertical page scroll on phones | Only the strip scrolls on x (`overscroll-behavior-x: contain`); y gestures fall through to the page; `touch-action: pan-y pinch-zoom` on the tiles |
+| The pinned bot fades but `ws` keeps rendering | `setPaused(true)` at full fade, reset on the way back; checked with `?perf=1` (idle) |
+| A tile's costume line reads oddly for a free mix | `wall.mix` and `wall.bare` give two plain fallbacks; edit copy only |
+| Visitor in another time zone sees another "Tonight" | Intended: the local weekday decides, and it is only a highlight and a column order |
+
+### 23.11 Versions
+New `wall.js` `?v=1` (`index.html`). `landing.js`, `landing.css` and `index.html` follow §22.13. `i18n.js` carries the `wall.*` keys in the same bump as §22.13.
+
+## 24. Owner review fixes (2026-12-02)
+Requirement: R24. Three notes from the owner's morning review of the landing page. Authored without a shell or a browser.
+
+### 24.1 Hero eyes start in the middle (`workshop.js`)
+Cause. `setView` (first call) snaps the drawn view `vc` to the goal `vg` and calls `layout()`, which only sets `camDirty = true`. The render loop's view branch (`if (view) { ease vc to vg; if (mv > 0.0004) applyView(); } else if (camDirty) placeCamera();`) never looks at `camDirty`, and after the snap `vc` equals `vg`, so `mv` is 0 and `applyView()` never runs. The camera keeps the placement made before view mode (`placeCamera` with no view offset: the bot centred, `cx` 0.5) until the first scroll changes a goal. Then `mv` is above the threshold, `applyView()` finally applies the already-snapped `cx` 0.68 and the bot appears to jump. The loop also stops after 2 s without activity, which is why the wrong first frame can sit there.
+
+Fix, in two small edits:
+- `setView`: on the first call, after `Object.assign(vc, vg); layout();` call `applyView()` and clear `camDirty` when it could draw (`W >= 2`), so the first frame is right. Later calls keep easing.
+- Loop: in the `view` branch also apply when `camDirty` is set (`if (mv > 0.0004 || camDirty) { if (mv > 0.0004) busy = true; applyView(); camDirty = false; }`), so a resize or a `layout()` in view mode re-applies the current view even when the goal did not move (this also fixes a stale camera after a window resize on the landing).
+- `resetView()`: when `view` is on, `Object.assign(vc, vg)` and mark the camera dirty (the "re-entering view mode" case).
+Narrow screens keep `cx` 0.5 by design; they were never wrong because the centred placement and the goal agree.
+
+### 24.2 Landing copy: the voice
+The copy is rewritten for a person's voice. Checks that tests can make: no `!` or `！`, no em-dash, none of the zh turns 「不僅」, 「同一隻」, 「讓它成為」, no en sentence starting "Same ". The rest (no rhythm of three, concrete details, natural Taiwanese Mandarin) is judged by reading. Hero block (en / zh-Hant):
+| Key | en | zh-Hant |
+|---|---|---|
+| `land.c0` (eyebrow) | The lab | 實驗室 |
+| `land.h1` | Your AI bot<br>needs a body. | 你的 AI 機器人<br>需要一個身體。 |
+| `land.sub` | Choose a chunky character and give it a hat. Then pull the lever, and lightning wakes it up. | 選一隻圓滾滾的角色，替它戴頂帽子。拉下拉桿，閃電會把它劈醒。 |
+| `land.cta` | Go to the lab | 進實驗室 |
+| `land.free` | Free, no account needed. | 免費，不用註冊也能玩 |
+Other keys follow the same rules: chapter titles and bodies `land.1`..`land.5`, `land.t.*`, `land.awake`, the seven `land.sp.*` tempers (one concrete detail each, for example the ghost "says sorry when it drifts through you" and the cat "sits on whatever you were using"), `wall.b`, and the legacy `hero.label` and `hero.sub`. The label `land.c2` becomes "Dress-up" (換裝) because the chapter title already said "Make it yours".
+
+### 24.3 Hero typography (`landing.css`, scoped to `#c0`)
+- Copy column: from 761 px up the hero copy spans 6 of the 12 grid columns, so its right edge is about 0.49 of the viewport width at every desktop width (628 px at 1280, 708 px at 1440, 538 px at 1101). The bot stands at `cx` 0.68, so its left edge is well right of that. Phones keep the single column in the lower half.
+- Headline: `font-size: clamp(34px, 3.2vw + 14px, 84px)` (55 px at 1280, 60 px at 1440, 34 px at 375), `font-stretch: 112%`, `line-height: 1.04`, `letter-spacing: -.015em`. With the new text this is two lines at 1280 and 1440 and two to three on a phone and a tablet (never more than three).
+- Lede: `font-size: clamp(1.15rem, 1.05rem + .25vw, 1.3rem)` (about 1.25 rem at 1280), `max-width: 34ch`, `line-height: 1.55`, 18 px under the headline.
+- Actions: the button and the free note share one baseline (`align-items: baseline`), button 28 px under the lede.
+- No new font; Archivo and Noto Sans TC stay.
+
+### 24.4 Cute names (`kind.nick.<kind>`, `i18n.js`)
+| Kind | zh-Hant | en | Why |
+|---|---|---|---|
+| pumpkin | 噗噗 | Pom | round, a puff of a sound |
+| ghost | 咻咻 | Wibble | the whoosh of floating, wobbly |
+| bat | 啾啾 | Skoot | a squeak, always scooting off |
+| mummy | 捲捲 | Wrappy | wrapped up in rolls |
+| cat | 墨墨 | Miso | ink black, soft |
+| skeleton | 嘻嘻 | Jangle | giggles and rattles |
+| zombie | 糊糊 | Mush | a bit muddled and soft |
+None of them is in the `name.pre.*` and `name.suf.*` lists (checked by a test). Where they show:
+- Chapter 01 rows: `Mon · <nick> <kind>`: the nickname is the row's main label (`.sp-nick`), the kind a small secondary label (`.sp-kind`), then the temper line when the row is active.
+- Wall column headers: weekday and nickname on the first line (`.wd`, `.wn`), the kind name small under it (`.wk`), then the Tonight badge. The column's aria label still says weekday and kind.
+- Picker cards: `.pc-nick` under the kind name, a small second line, hidden at 760 px and under (compact rows).
+Claim screen, cover card and the generated bot names are unchanged.
+
+### 24.5 Versions
+`workshop.js` 23, `i18n.js` 20, `landing.js` 18, `landing.css` 6, `wall.js` 2, `build.js` 20, `build.css` 9, `embed.js` 19, `verify.js` 13, `robot.js` 42, with their HTML loaders and `tools/wall/render.html`. The desktop pet files (`companion.js`, `companion-desk.js`, `companion.html`) are deliberately not touched in this run, so they still import `i18n.js?v=19`, `workshop.js?v=22` and `build.css?v=8`: the server sends the current files for those URLs, and a cached older set still works as a whole. Bump them the next time the desk files are edited.
+
+### 24.6 Risks
+| Risk | Mitigation |
+|---|---|
+| Headline wraps to a different count with the real font | Measured by Claude Code at 375, 800, 1280 and 1440 px; the clamp and the copy column are the two knobs |
+| New copy still reads machine-made | The owner reads it; the lint test only catches the mechanical patterns |
+| A nickname turns out to be a known name | The seven names are listed in the report for the owner to veto; they are single keys, so a change is one line in each language |
+| Taller wall headers | `min-height` of the header is raised so all seven columns keep their tiles on one line |
+
+## 25. Halloween week, finishes, eyes, lab night (2026-12-02)
+Requirement: R25. Owner feedback, round 2. Authored without a shell or a browser.
+
+### 25.1 Eye colours (`workshop.js`, `makeVariants`)
+Today only `EYE_MODE` 0 meshes have an eye mask (`eyeMask = region * (1 - uMode) * ...`); for mode 1 the mask is zero and the colour only shows as a silhouette rim. In mode 0 the painted eye keeps its texture and the colour is added as emission, which bloom turns white. New fragment logic, same text for every mesh:
+```
+region   = the old front/eye-height box                       (mode 0)
+band     = smoothstep around uEyeBand = faceY ± 0.14, front    (mode 1; faceY from ANCHOR_K, in head-bbox units, so mouths stay out)
+bright   = max(smoothstep(0.9, 0.96, lum), uYel * yellowness)  (as before)
+dark     = 1 - smoothstep(0.10, 0.26, lum)
+eyeMask  = mix(region * bright, band * dark, uMode) * uUseEye
+core     = (1 - uMode) * smoothstep(0.985, 1.0, lum) * 0.45 * eyeMask     (small bright centre; mode 1 keeps its baked highlights, which are not dark)
+albedo   = mix(albedo, mix(uEye, 1, core), eyeMask)           (the eye is that colour, awake or asleep, in any light)
+emission = ecol * (uBloomGain * (eyeMask * uGlow * 0.5 + rim * uMode * uUseEye * uGlow * 0.3)),  ecol = the swatch colour pushed 30 % further from grey
+```
+The emission factor falls from 0.7 to 0.5 and the colour is pushed away from grey, so ACES and bloom keep the hue. `EYE_LEVELS` becomes `[0.6, 1, 1.8]`. `uEyeBand` is a per-mesh vec2 (uniform), written from `ANCHOR_K.faceY[kind]` when the head mesh is cloned. Nothing else changes, so one program text.
+
+### 25.2 Finishes (`bots.js`, `workshop.js`)
+| Index | Name | Shading |
+|---|---|---|
+| 0 | jelly | as before |
+| 1 | vinyl | as before |
+| 2 | glow | albedo mix to mint-cream `#dfffee` (mix 0.85, shaded by luminance, eyes excluded), plus emission `#39ffb4` x `0.85 * (0.75 + 0.25 lum)` on the whole body (not on the eye mask), independent of the lights |
+| 3 | gold | as before |
+| 4 | holo | as before |
+| 5 | ghost | albedo mix to `#7b4fe0` (0.8); alpha `mix(0.2 + 0.8 f, 1, eyeMask)` with `f` the fresnel; rim emission `#9a78ff` x `(0.35 + 1.4 f)` x 0.8; material `transparent`, `depthWrite` off. The Ghost Vision look kept as a finish |
+New uniforms: `uGlowCol` (vec3), `uGhost` (float), `uGhostCol` (vec3), `uEyeBand` (vec2). They are 0 for finishes that do not use them. The ghost variant is transparent, which is a different program variant, but `FIN` is walked by the load warm-up and by the arrival warm-up, so it compiles there and `programs +0 since load` holds. Ghost Vision (the shared `ghostMat`) is unchanged and still overrides every finish while it is on.
+
+Data (`bots.js`): `FIELDS` finish `[6, 3]`; `FINISHES = ['jelly', 'vinyl', 'glow', 'gold', 'holo', 'ghost']`; `PICKABLE_FINISHES = 6`; `LEGENDARY_FINISHES = [3, 4]`, `isLegendaryFinish(f)`; `FIRST_LEGENDARY` stays 3 for old imports. Build code version stays 4: finish values 0 to 4 keep their meaning.
+
+### 25.3 Legendary only from a summon
+```
+isSummon(recipe, serial)  = serial is valid and every field of recipe equals traits(serial)
+tierOf(recipe, serial = null):
+  legendary  if isLegendaryFinish(recipe.finish) and isSummon(recipe, serial)
+  else score = worn items + 1 if finish in {glow, gold, holo, ghost} + 1 if the brightest eyes;  rare if score >= 4, else common
+```
+Callers: `build.js` `updateSpec` and `botInfo` pass the lab's serial, `wall.js` and `wallSerials()` pass the tile's serial, the share view passes the `#s=` serial. A hand-built gold bot with a local serial is never legendary, but it can be rare. `isLegendary(recipe, serial)` is `tierOf(...) === 'legendary'`.
+
+### 25.4 Serial odds
+`traits(serial)`: the finish draw stays the third `rnd()`. Cuts: jelly `f < 0.44`, ghost `0.44 <= f < 0.50`, vinyl `< 0.78`, glow `< 0.92`, gold `< 0.96`, holo otherwise. Legendary is still `f >= 0.92`, so 8.00 % exactly. Rare and common move a little (ghost scores a point like glow). Measured shares: see "Measured" below. `wallSerials()` keeps its rules and gains a fourth one: every column swaps in a jelly tile and a vinyl, glow or ghost tile when it has none (only 'common' tiles are swapped, so the rare and legendary rules are never undone). Property R25.3.7 checks the result.
+Measured by Claude Code over serials 0..9999 with the ghost finish (2026-12-02): **legendary 8.00 %, rare 46.24 %, common 45.76 %**. Before the ghost finish (§22.9) rare was 43.64 %, so it moved +2.6 points, under the 6-point limit; the rule (rare = score ≥ 4, one point each for glow, ghost, gold and holo) is unchanged. `TARGET` in `tests/props.test.mjs` holds these numbers with a tolerance of 0.02.
+
+### 25.5 Lab night (`build.html`, `build.css`)
+Layers inside `.backdrop` (fixed, `z-index: 0`, `overflow: hidden`), bottom to top:
+1. `.sky`: `linear-gradient(180deg, #0a0620, #1a0f3a 45%, #2b1650 78%, #3a1d5c)`.
+2. `.bd[data-k]` (the seven kind layers, crossfading as now): each carries `--st` (its `STAGE` colour) and two radial gradients, the moon halo and the floor glow.
+3. `.stars`: inline SVG, about 30 dots, a few with a slow twinkle.
+4. `.moon`: a cream disc with a soft glow and two faint craters, upper right of centre (`right: 20vw`).
+5. `.hills`: inline SVG (`viewBox 1600 x 600`, `preserveAspectRatio xMidYMax slice`, height `dockH + 40vh`, so the ridge clears the dock): far ridge, three crooked houses with warm windows, a bare tree, near ridge, three tiny bats.
+6. `.mist`: two blurred white gradient bands near the floor, a very slow drift.
+7. `.lights`: inline SVG string of twelve warm bulbs across the top, a gentle twinkle.
+8. `.decor-l`, `.decor-r`: mini pumpkins, a wrapped candy and a lollipop at both sides of the stage, drawn from `<symbol>`s (`#mp`, `#candy`, `#lolli`) defined once.
+Tokens: `body.lab` switches to dark page tokens (`--bg #0d0818`, `--ink #F2ECE0`, `--mute` warm grey, `--line` light hairline). The light surfaces keep the old pastel tokens through a scoped rule: `.lab-dock, .claim, .pick-card, .dx-label, .kind-load` (and `--ink` dark on `.lever-btn`). Phones (760 px and under): houses, tree, bats and the side props are hidden. Reduced motion: no twinkle, no drift. No JS: the existing `setBackdrop` toggles `.bd.on` and `body[data-kind]`.
+
+### 25.6 One Zzz (`emotion.js`, `workshop.js`)
+Cause: the sleepy emotion spawns a Zzz every 1.4 s and each lives 2.4 s, so two overlap, one above the other; and the mood icon (sleepy mood) fades out slowly while the emotion's Zzz already shows. Fix: the next Zzz spawns after the last one has gone (2.5 s), and an emotion Zzz particle is hidden while the mood icon is still visible (alpha above 0.05).
+
+### 25.7 Versions
+`bots.js` 7, `emotion.js` 3, `i18n.js` 21, `workshop.js` 24, `claim.js` 6, `wardrobe.js` unchanged (4), `build.js` 21, `build.css` 10, `landing.js` 19, `wall.js` 3, `embed.js` 20, `verify.js` 14, `robot.js` 43 and their importers and HTML loaders, `tools/wall/render.html`. In the desktop pet files only the `?v=` strings changed: `companion.js` (13; its imports of `i18n.js` 21, `workshop.js` 24, `bots.js` 7 and `companion-desk.js` 5), `companion-desk.js` (its `i18n.js` 21) and `companion.html` (`build.css` 10, `companion.js` 13).
+
+### 25.8 Risks
+| Risk | Mitigation |
+|---|---|
+| Eye masks catch the wrong texels in mode 1 | the band is a tunable (`faceY ± 0.14`); Claude Code checks all four mode 1 kinds |
+| Transparent ghost shell sorts badly between head and body | acceptable for a translucent look; the head and body parts overlap only at the neck |
+| Glow body blooms into a white blob | emission is capped at 0.85 and tinted; the eye mask is excluded |
+| Dark page tokens leak into light cards | the light scope sets all four tokens on the cards; Claude Code checks dock, claim card, picker and dissect labels |
+| Rare share moves more than 6 points | stop and report instead of changing the rule (R25.3.6) |
+
+### 25.9 Follow-up 2026-12-02 (after Claude Code's screen check)
+Checked on a screen (1280x800, lab, pumpkin): eye colours read clearly, ghost and gold finishes look right, the sky, moon, string lights and picker cards are good. Three things to fix:
+- **Glow (R25.8).** Whole-body emission 0.85 with a 0.85 mint mix blew out under bloom into one blob. New values in `FIN[2]`: `glow: 0.3`, `mix: 0.55`; the shader factor is `uBodyGlow * (0.25 + 0.75 * lum)` (the texel luminance before any tint), so dark paint, the eyes' outlines and the mouth glow less than light paint, and the eye emission (0.5 x level) stays above the body's (at most 0.3).
+- **Night stage (R25.9, `THEMES.lab` in `workshop.js`).** Floor `0x1d1233`, roughness 0.3, metalness 0.12 (the room environment gives the sheen); gold ring and trims kept; coil posts `0x2a1c44` with a little metal, orb dark with a purple glow; lever base `0x2a1c44`. The contact shadow gradient is black. A new `pool` plane (lab only, additive, `toneMapped: false`, a radial texture with a faint ring near its edge) sits at `y = 0.003` and takes the colour of `STAGE[kind]` in `switchRig`. It is part of `props`, so embeds, `setStage(false)` and `renderRig` (snapshots) hide it, like the bench. It exists from load, so the warm-up compiles it.
+- **Silhouettes (R25.10, `build.html`, `build.css`).** The `.hills` SVG moves up and is shorter: bottom `dockH + 9vh`, height `dockH + 34vh`; a new `.ground` band (`#150b2b`, the colour of the nearest hill) fills the bottom `dockH + 9vh` of the page. At 1280x800 the houses then sit at about y 315 to 395 and at 1440x900 at about y 370 to 435, above the floor disc's far edge.
+
+### 25.10 Versions (follow-up)
+`workshop.js` 25, `bots.js` 8 (comment only, still bumped because the file changed), `claim.js` 7, `wall.js` 4, `build.css` 11, `build.js` 22, `landing.js` 20, `embed.js` 21, and `companion.js` 14 with `companion.html` (strings only), plus `tools/wall/render.html`.
+
+### 25.11 Ghost Vision in the desktop pet (R25.11 to R25.14)
+Owner, 2026-12-02: "Ghost Vision is great on the landing page; put it in our desktop bot." Until now the pet only flashed it for 1.2 s as the ghost trick.
+- **Menu.** `companion-desk.js`: `<button role="menuitemcheckbox" id="dkGhost">` with the tick span and `data-i18n="dx.xray"` (the existing "Ghost Vision" / 「幽靈視覺」 key, so `i18n.js` is untouched), right after the Pomodoro item and before the `data-native` block, so it shows in `?desk=1&mock=1` and in a plain browser too. It is a `press()` item like the others and closes the menu.
+- **Effect.** `setGhost(on, save)` sets `ghostOn`, calls `ws.setXray(on ? 1 : 0)` and repaints the checkbox. `workshop.js` already eases `xr` toward `xrGoal` (rate 5, instant under reduced motion), which is the same path the landing and the lab use, so there is no hard pop and nothing new in the render loop. The eye glow and night boost (`setGlowBoost`) are separate and unchanged.
+- **Tricks.** `chooseTrick()` takes `pickTrick`'s answer (never the previous trick) and, when Ghost Vision is on and the answer is `ghost`, draws from the other tricks that are not the previous one. `trickReset()` restores `ws.setXray(ghostOn ? 1 : 0)`; the ghost trick's own timer does the same, so switching it on during a running trick sticks. (`pickTrick` itself stays as it is: `companion-core.js` is imported by the lab, whose files this change does not touch.)
+- **Storage.** The Mac app: one more field on the existing `pet` message, `{type:'pet', fullness, mood, at, ghost}`, written by `savePet()`; `WebBridge` passes it on (`bridgePet(..., ghost:)`), `Settings.ghostVision` keeps it in user defaults (`ghostVision`), and `pushState` sends it back as `set({pet: {..., ghost}})` after `ready`. A toggle always calls `savePet()`, so a saved ghost value implies a saved pet. Browser: `localStorage['bol-ghost']` (`'1'` or removed), try/catch. Restoring from `set({pet})` does not post again.
+- **Status bar.** Small: a checkmark item "Ghost Vision" (`L10n` `ghost`) after the pomodoro item. A click makes native send `bolDesk.set({ghost: !Settings.ghostVision})` (a top-level `ghost` key means "apply and save", the one inside `pet` means "restore"); the page applies it and posts the usual `pet` message, which updates the saved value the checkmark reads. No new message type in either direction.
+- **Versions.** `companion-desk.js` 6, `companion.js` 15 (import string only) and the `companion.html` loader.
+- **Not verified.** Everything: no shell, no compiler, no screen.
+
+### 25.12 Trick: the sparkle and the order (R25.15 to R25.17)
+Owner, 2026-12-02: "The Trick (magic wand) button is not as good as before. Before it had a magic sparkle, why did you remove it? And I want Ghost mode to be the FIRST press."
+- **What the code shows (read, not seen on a screen).** The "sparkle" of the old Trick was `pulse()` (the `spark` trick): a key-light and exposure pop, a purple glow sprite at the head and the seam ring, all driven by `flashT`. None of it was removed, but it reads weak in the transparent window for four reasons. (1) The flash fades with `(1 - t)^2` over 0.4 s, so it is under half strength after about 0.12 s. (2) The glow sprite is one purple radial blob; there is no star or glint shape anywhere in the effect. (3) The key-light and exposure pop mostly changes the bot's own shading, which is subtle on a bot that is not in front of a dark backdrop, and the sprite is additive: over a light desktop an additive purple haze of at most 0.8 alpha has little contrast. (4) It was one of five random tricks, so most presses had no flash at all. The seam is a normal-blended torus (`T.additive` is false in the lab theme) at the body's pivot, mostly hidden inside the body. The sprite and the seam are both still on the bloom layer, so they bloom as before. Eye glow: `setGlowBoost` still multiplies `uGlow`, which the shader turns into `eyeCol * eyeMask * uGlow * 0.5` (it was 0.7 before the R25 eye work), so the 2.5x flare is still 2.5 times the resting glow but about 30 % dimmer in absolute terms; the new burst makes the trick read without depending on it. No bug was found in `pulse()`, the flash block, the seam or `setGlowBoost`.
+- **Sparkle burst** (`workshop.js`, `ws.sparkle()`). Twelve additive `Sprite`s with a shared four-point-star canvas texture are created at load beside the flash sprite, with the same `SpriteMaterial` settings (map, transparent, additive, `toneMapped: false`), so they use the same program; `depthTest` is off and `renderOrder` is 12 so the glints sit over the bot. They are on the bloom layer. A burst picks, for each glint, an angle round the worn-fit box, a radius, a delay (up to 0.3 s), a size and a phase (typed arrays, no allocation), colours them alternately warm gold and the current eye colour (HDR 2x with bloom), and for 0.8 s each glint pops in and out over 0.5 s (opacity and scale follow `sin(k pi)`, a small twinkle, a slow spin, a drift outward and up). `sparkle()` also starts the flash with a longer fade (0.65 s instead of 0.4 s, `flashLen`; `pulse()` sets it back to 0.4). Reduced motion: `sparkle()` does nothing.
+- **Order** (`companion-core.js`). `TRICK_ORDER = ghost, spark, spin, glow, startle` and `nextTrick(last, skip)`: the trick after `last` in that order (the first when `last` is empty), leaving out the names in `skip`. `companion-desk.js` keeps `lastTrick` (empty at start, so the first press is ghost) and calls `nextTrick(lastTrick, ghostOn ? ['ghost'] : [])`. `pickTrick` and `TRICKS` stay exported and tested; the desk no longer uses them.
+- **Each press** (not reduced motion): `pulse()` first for the spark trick (hop, seam), then `sparkle()` for every trick, then the trick's own effect: spin `emote('celebrate')`, ghost `setXray(1)` and back to the user's state after 1.6 s, startle `emote('startled')`, glow `setGlowBoost(2.5)` for 1.5 s. Mood +8, the cooldown and the line are unchanged. Reduced motion: only the small glow and the line.
+- **Versions.** `workshop.js` 26 (importers `companion.js`, `build.js`, `landing.js`, `embed.js` and `tools/wall/render.html`, whose loaders `build.html` 23, `index.html` landing 21 and `embed.html` 22 are bumped for their import strings only), `companion-core.js` 5 (importers `companion.js`, `companion-desk.js`, `build.js`), `companion-desk.js` 7, `companion.js` 16.
+- **Not verified.** No shell, compiler or screen: the glint size, spread and colours, the flash length and the `programs +0` check are for Claude Code to see. Star size is `0.07 to 0.14` bot heights times a pop factor up to 1.4 (`spZ`), the spread `1.25` times the half width and `0.55` times the half height; tune those if the burst is too small or too wide.
+
+### 25.13 Sparkle follow-up: flash size, white-out, star shape (R25.18 to R25.20)
+Claude Code looked at the burst on a screen (`companion.html?desk=1&mock=1`, 400x520). Three problems, with the causes as far as the code shows:
+- **A huge disc behind the bot.** The flash sprite is 1.6 world units across at opacity 0.8 and HDR colour 2, drawn at the head top and also on the bloom layer; in a tight window that is most of the window, and the additive alpha makes it a visible purple disc on the desktop. Fix: the flash look is now a set of variables (`flashScale`, `flashAlpha`, `flashKey`, `flashExp`, `flashHdr`, `flashHead`, set by `setFlash`). `pulse()` sets the old numbers (1.6, 0.8, key +120 %, exposure +35 %, HDR 2, at the head top), so the lab is unchanged. `sparkle()` sets a head glow: scale `1.5 x` the head slot's larger side, alpha 0.5, HDR 1.2, centred on the head (`headTop.y - 0.45 x head height`). The spark trick calls `pulse()` for the hop and the seam and then `sparkle()`, which replaces the flash numbers before the next frame.
+- **White-out.** `pulse()`'s key-light (+120 %) and exposure (+35 %) pop plus bloom bleached the bot. The sparkle's flash is key +30 % and exposure +8 %, over 0.5 s, so the face and colours stay visible at the peak.
+- **Blobs, not stars.** The old 64 px texture was a wide radial gradient with a fat star on top, and at 10 to 20 px on screen it read as a soft square. The new texture is 128 px: a transparent background, a small soft core (radius 0.3 of the half width), four thin needle arms (concave sides) and four short diagonal ones at 40 % and 80 % alpha. Size is `0.04 to 0.08` bot heights at the peak (`0.25 + 0.75 x pop`, so it pops in and out), opacity `1.4 x pop` capped at 1, a small twinkle and a slow turn; HDR colour 1.5 instead of 2. The sprite material kind and the render settings are unchanged, so it is the same program.
+- **Versions.** `workshop.js` 27 (importers `companion.js` 17, `build.js` 24, `landing.js` 22, `embed.js` 23, `tools/wall/render.html`).
+- **Not verified.** Still no screen on this side. If the stars are too small to read at 400x520, raise `spZ` in `sparkle()` (0.04 + 0.04 x random) first.

@@ -37,6 +37,13 @@ enum Settings {
         static let petFullness = "petFullness"
         static let petMood = "petMood"
         static let petAt = "petAt"
+        static let ghostVision = "ghostVision"
+    }
+
+    /// Ghost Vision in the pet (design 25.11). Saved by the page inside its `pet` message; the status menu reads it.
+    static var ghostVision: Bool {
+        get { defaults.bool(forKey: Key.ghostVision) }
+        set { defaults.set(newValue, forKey: Key.ghostVision) }
     }
 
     // MARK: debug log
@@ -173,6 +180,7 @@ enum L10n {
         "hide": "Hide Bot",
         "pomoStart": "Start Pomodoro",
         "pomoStop": "Stop Pomodoro",
+        "ghost": "Ghost Vision",
         "change": "Change Bot…",
         "size": "Size",
         "s": "Small",
@@ -188,6 +196,7 @@ enum L10n {
         "hide": "隱藏機器人",
         "pomoStart": "開始番茄鐘",
         "pomoStop": "停止番茄鐘",
+        "ghost": "幽靈視覺",
         "change": "更換機器人…",
         "size": "大小",
         "s": "小",

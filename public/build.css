@@ -1,31 +1,72 @@
 /* Bot-o-Lantern lab (build.html): the bright pastel specimen lab.
    Lab tokens live on body.lab. The verify and embed pages keep the dark site tokens from style.css. */
-html:has(body.lab){background:#F4EFF8}
+html:has(body.lab){background:#0d0818}
+/* The lab is a moonlit Halloween night (R25.4): the page tokens are light on dark. The cards (dock, claim card, picker cards, dissect
+   labels, load bar) keep the pastel surfaces through the scoped rule just below, so their text stays dark on white. */
 body.lab{
-  --bg:#F4EFF8;--card:#fff;--ink:#1E1630;--mute:#6B5E80;--line:rgba(30,22,48,.12);--cta:#FF7A1A;
+  --bg:#0d0818;--card:#fff;--ink:#F2ECE0;--mute:rgba(242,236,224,.68);--line:rgba(242,236,224,.2);--cta:#FF7A1A;
   --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--r:10px;--dockH:150px;
   height:100vh;height:100dvh;overflow:hidden;background:var(--bg);color:var(--ink)
 }
+.lab-dock,.claim,.pick-card,.dx-label,.kind-load,.lever-btn{--bg:#F4EFF8;--ink:#1E1630;--mute:#6B5E80;--line:rgba(30,22,48,.12)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 body.lab [hidden]{display:none!important}
 body.lab .label{color:var(--mute);font-family:var(--mono);font-stretch:100%}
 body.lab .label .no{color:var(--ink)}
 body.lab a:focus-visible,body.lab button:focus-visible,body.lab input:focus-visible{outline:2px solid var(--ink);outline-offset:3px;box-shadow:none;border-radius:6px}
 
-/* stage backdrop: one soft gradient per character, crossfading in 400 ms; faint line-art on top */
+/* stage backdrop: a moonlit Halloween night (R25.4, design 25.5). Original art, inline SVG and CSS only. Layers, bottom to top: sky, the seven
+   per-kind layers (moon halo and floor glow in the kind's stage colour, crossfading in 400 ms), stars, moon, hills with a little town,
+   mist, a string of lights, and candy and mini pumpkins at the sides of the stage. */
 .backdrop{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
-.bd{position:absolute;inset:0;opacity:0;transition:opacity .4s ease}
+.backdrop > *{position:absolute;display:block;font-style:normal}
+.sky{inset:0;background:linear-gradient(180deg,#0a0620 0,#1a0f3a 45%,#2b1650 78%,#3a1d5c 100%)}
+.bd{inset:0;opacity:0;transition:opacity .4s ease;--st:#E3D4F7;
+  background:radial-gradient(ellipse 36vw 34vh at 74% 17%,color-mix(in srgb,var(--st) 42%,transparent),transparent 72%),
+    radial-gradient(ellipse 72vw 30vh at 50% 100%,color-mix(in srgb,var(--st) 36%,transparent),transparent 74%)}
 .bd.on{opacity:1}
-.bd[data-k="0"]{background:linear-gradient(180deg,#F1E9FB 0,#E3D4F7 58%,#D8C5F1 100%)}
-.bd[data-k="1"]{background:linear-gradient(180deg,#E6F7EF 0,#D3F0E4 58%,#C3E8D6 100%)}
-.bd[data-k="2"]{background:linear-gradient(180deg,#FFEBDD 0,#FFDCC8 58%,#FFCDB1 100%)}
-.lineart{position:absolute;inset:0;width:100%;height:100%;color:var(--ink);opacity:.08}
+.bd[data-k="0"]{--st:#E3D4F7}
+.bd[data-k="1"]{--st:#D3F0E4}
+.bd[data-k="2"]{--st:#FFDCC8}
+.bd[data-k="3"]{--st:#F5E6C4}
+.bd[data-k="4"]{--st:#DCE6FA}
+.bd[data-k="5"]{--st:#FADADF}
+.bd[data-k="6"]{--st:#DDF5C9}
+.stars{left:0;top:0;width:100%;height:60%}
+.stars .tw{animation:twinkle 4.6s ease-in-out infinite}
+.stars .tw.t2,.lights .tw.t2{animation-delay:-2.1s}
+@keyframes twinkle{0%,100%{opacity:1}50%{opacity:.25}}
+.moon{right:20vw;top:7vh;width:clamp(84px,12vw,170px);aspect-ratio:1;border-radius:50%;
+  background:radial-gradient(circle at 36% 34%,#fffaf0 0,#f6ead0 55%,#e4d3a8 100%);
+  box-shadow:0 0 50px 14px rgba(246,234,208,.28),0 0 140px 50px rgba(246,234,208,.12)}
+.moon b{position:absolute;border-radius:50%;background:rgba(150,120,70,.16)}
+.moon b:first-child{left:22%;top:30%;width:22%;height:22%}
+.moon b:last-child{left:56%;top:58%;width:16%;height:16%}
+/* The silhouette layer sits above the floor disc's far edge (R25.10): the hills end on a solid ground band, so the houses and the tree
+   are visible above the stage on desktop (about y 315 to 395 at 1280x800). The ground has the colour of the nearest hill. */
+.ground{left:0;right:0;bottom:0;height:calc(var(--dockH) + 9vh);background:#150b2b}
+.hills{left:0;bottom:calc(var(--dockH) + 9vh);width:100%;height:calc(var(--dockH) + 34vh)}
+.hills .bat{transform-box:fill-box}
+.bats{animation:batDrift 26s ease-in-out infinite alternate}
+@keyframes batDrift{from{transform:translateX(-14px)}to{transform:translateX(18px)}}
+.mist{left:-10%;right:-10%;bottom:calc(var(--dockH) - 30px);height:26vh;opacity:.55;animation:mistDrift 48s ease-in-out infinite alternate;
+  background:radial-gradient(ellipse 30% 50% at 20% 60%,rgba(255,255,255,.14),transparent 70%),radial-gradient(ellipse 36% 45% at 62% 50%,rgba(255,255,255,.1),transparent 70%),radial-gradient(ellipse 28% 55% at 88% 65%,rgba(255,255,255,.12),transparent 70%)}
+.mist.m2{bottom:calc(var(--dockH) - 54px);height:20vh;opacity:.4;animation-duration:70s;animation-direction:alternate-reverse}
+@keyframes mistDrift{from{transform:translateX(-3%)}to{transform:translateX(3%)}}
+.lights{left:0;top:0;width:100%;height:56px}
+.lights .tw{animation:twinkle 3.4s ease-in-out infinite}
+.decor{bottom:calc(var(--dockH) + 12px);width:clamp(140px,19vw,250px);height:auto}
+.decor-l{left:2.5vw}
+.decor-r{right:2.5vw;transform:scaleX(-1)}
+@media (max-width:900px){.decor{display:none}}
+@media (max-width:760px){.town,.bats,.mist.m2{display:none}.stars{height:45%}.moon{right:10vw;top:11vh}}
+@media (prefers-reduced-motion:reduce){.stars .tw,.lights .tw,.bats,.mist{animation:none}}
 body.lab #stage{z-index:1;background:none}
 body.lab #stage canvas{cursor:grab;touch-action:none}
 body.lab #stage canvas:active{cursor:grabbing}
 body[data-step="1"] #stage{visibility:hidden}
 
-/* arrival: lights are off while the three characters load and compile, then they switch on */
+/* arrival: lights are off while the first character loads and compiles, then they switch on (the others load on demand, R22) */
 body.lab .loader{background:#1E1630;transition:none}
 body.lab .loader .label{color:#F4E3B0}
 body.lab .loader i{background:rgba(244,227,176,.25)}
@@ -66,29 +107,44 @@ body.lab .lang button[aria-pressed="true"]{color:var(--ink);opacity:1;text-decor
 .steps .sn{opacity:.55}
 body.share .steps{display:none}
 
-/* step 1: three big character cards, each on its stage colour */
+/* step 1: seven character cards in weekday order, each on its stage colour.
+   761 to 1099 px: four cards, then three centred. 1100 px and up: one row of seven. 760 px and under: one list (see the media queries below). */
 .pick{position:fixed;inset:0;z-index:10;overflow:auto;padding:104px 40px 48px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px}
 .pick .label{justify-content:center}
 .pick h1{font-family:var(--wide);font-stretch:112%;font-size:clamp(34px,5vw,60px);line-height:1.02;letter-spacing:-.01em}
 .pick-sub{color:var(--mute);max-width:46ch}
-.pick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;width:min(1040px,100%);margin-top:18px}
-.pick-card{display:grid;gap:10px;text-align:left;padding:14px 14px 16px;background:linear-gradient(180deg,var(--stage-hi),var(--stage));border:1px solid var(--line);border-radius:var(--r);color:var(--ink);transition:transform .2s,border-color .2s}
+.pick-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;width:min(1040px,100%);margin-top:18px}
+.pick-grid .pick-card{flex:0 0 calc((100% - 42px) / 4)}
+@media (min-width:1100px){
+  .pick-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px;width:min(1180px,100%)}
+  .pick-grid .pick-card{flex:none}
+  .pc-name{font-size:18px}
+  .pc-line{font-size:12px}
+}
+.pick-card{position:relative;display:grid;gap:10px;text-align:left;padding:14px 14px 16px;background:linear-gradient(180deg,var(--stage-hi),var(--stage));border:1px solid var(--line);border-radius:var(--r);color:var(--ink);transition:transform .2s,border-color .2s}
 .pick-card:hover{transform:translateY(-3px);border-color:var(--ink)}
+.pick-card.is-tonight{border-color:var(--cta)}
 .pc-img{display:block;aspect-ratio:1/1}
-.pc-img canvas{display:block;width:100%;height:100%}
-.pc-meta{display:flex;align-items:baseline;gap:10px}
+.pc-img canvas,.pc-img img{display:block;width:100%;height:100%;object-fit:contain}
+.pc-tonight{position:absolute;top:10px;right:10px;padding:3px 8px;border-radius:999px;background:var(--cta);color:var(--ink);font:600 10px var(--mono);letter-spacing:.12em;text-transform:uppercase;pointer-events:none}
+.pc-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.pc-nick{margin-top:-6px;font-size:12px;color:var(--mute)} /* the cute name (R24.4): a small second line; hidden in the compact phone rows */
 .pc-no{font:500 11px var(--mono);letter-spacing:.14em;color:var(--mute)}
 .pc-name{font-family:var(--wide);font-stretch:112%;font-size:22px}
 .pc-line{color:var(--mute);font-size:14px;line-height:1.45}
 .pc-go{display:flex;align-items:center;gap:8px;font:600 12px var(--wide);font-stretch:125%;letter-spacing:.14em;text-transform:uppercase}
 .pc-go svg{width:14px;height:14px}
 .link-btn{margin-top:8px;min-height:44px;padding:0 2px;font:500 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink);border-bottom:1px solid var(--ink)}
+/* slim load bar for a kind that is fetched on demand (R22.10): the stage keeps the previous bot underneath */
+.kind-load{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:40;display:grid;justify-items:center;gap:6px;padding:8px 16px;background:var(--card);border:1px solid var(--line);border-radius:999px;font:500 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink);pointer-events:none}
+.kind-load i{display:block;width:140px;height:2px;background:var(--line);position:relative;overflow:hidden}
+.kind-load i::after{content:"";position:absolute;inset:0;background:var(--cta);transform:scaleX(var(--p,0));transform-origin:left;transition:transform .3s}
 
 /* step 2 and 3 chrome */
 .lab-status{position:fixed;left:32px;top:84px;z-index:10;display:grid;gap:6px;max-width:min(360px,60vw);pointer-events:none}
 .spec{font:500 12px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink)}
-.spec[data-tier="rare"]{color:#7B4FE0}
-.spec[data-tier="legendary"]{color:#A8740A}
+.spec[data-tier="rare"]{color:#B79CFF}
+.spec[data-tier="legendary"]{color:#FFC247}
 .lab-hint{font-size:13px;color:var(--mute)}
 .lever-wrap{position:fixed;right:32px;top:84px;z-index:15;display:grid;justify-items:end;gap:6px}
 .lever-btn{display:inline-flex;align-items:center;gap:12px;min-height:48px;padding:0 20px;background:var(--cta);color:var(--ink);border-radius:var(--r);font-family:var(--wide);font-stretch:125%;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;transition:transform .15s,filter .15s}
@@ -151,11 +207,14 @@ body.lab .dx-spec{color:var(--mute)}
 }
 @media (max-width:760px){
   .pick{padding:76px 16px 28px;gap:10px}
-  .pick-grid{grid-template-columns:1fr;gap:12px;margin-top:8px}
-  .pick-card{grid-template-columns:104px 1fr;column-gap:14px;align-items:center;padding:10px 12px}
-  .pc-img{grid-row:1/4}
-  .pc-name{font-size:19px}
-  .pc-line{font-size:13px}
+  .pick-grid{display:grid;grid-template-columns:1fr;gap:10px;margin-top:8px}
+  .pick-card{grid-template-columns:72px 1fr;column-gap:12px;gap:0 12px;align-items:center;padding:6px 12px}
+  .pc-img{grid-row:1/3}
+  .pc-name{font-size:18px}
+  .pc-line{font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .pc-go{display:none}
+  .pc-nick{display:none}
+  .pc-tonight{top:8px;right:10px}
 }
 @media (max-width:560px){
   .steps .sn{display:none}

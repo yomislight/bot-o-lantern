@@ -12,7 +12,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 export const ANCHOR_K = {
   topSink: 0.01,
   hatTipY: 0.97, hatBrimY: 0.6,
-  faceY: { pumpkin: 0.35, ghost: 0.42, bat: 0.42 },
+  faceY: { pumpkin: 0.35, ghost: 0.42, bat: 0.42, mummy: 0.40, cat: 0.38, skeleton: 0.45, zombie: 0.42 }, // the last four are first estimates (R22)
   neckFront: 0.3, backPush: 0.1,
 };
 
@@ -23,6 +23,10 @@ export const FIT = {
   pumpkin: {},
   ghost: {},
   bat: {},
+  mummy: {},
+  cat: {},
+  skeleton: {},
+  zombie: {},
 };
 
 // ---------- materials ----------
@@ -184,7 +188,7 @@ function starGeo(R, r, depth, bevel) {
   return g;
 }
 TEX.plaid = { w: 64, h: 64, repeat: [3, 3], draw(c, w, h) { c.fillStyle = '#f3e4c6'; c.fillRect(0, 0, w, h); c.fillStyle = 'rgba(200,50,45,.6)'; c.fillRect(0, 0, w / 2, h); c.fillRect(0, 0, w, h / 2); } };
-const BOWTIE_COLOR = { pumpkin: 0x7b4fe0, ghost: 0xff7eb6, bat: 0xd8333f };
+const BOWTIE_COLOR = { pumpkin: 0x7b4fe0, ghost: 0xff7eb6, bat: 0xd8333f, mummy: 0xff7a1a, cat: 0xd93b4b, skeleton: 0x7d3cff, zombie: 0xf2c230 }; // last four: first estimates (R22)
 
 // ---------- pumpkin ----------
 BUILDERS.crow = (K) => { // origin: the bird's feet. Perched, facing +z.
@@ -404,6 +408,59 @@ BUILDERS.ice_cream = (K) => { // origin: middle of the cone (the grip). Waffle c
   K.add(S(0.06, 8, 6), mat(0xd8333f, { roughness: 0.3 }), [0, 0.8, 0]);
 };
 
+// ---------- R22 kinds: six new props (mummy, cat, skeleton, zombie). Shapes and colours are first estimates ----------
+BUILDERS.pith_helmet = (K) => { // origin: base centre. Khaki dome with a wide brim, darker band, brass vent knob.
+  const Kh = mat(0xd9c08a, { roughness: 0.7 });
+  K.add(LA([[0, 0], [0.5, 0], [0.56, 0.03], [0.5, 0.07], [0, 0.07]], 22), Kh);
+  K.add(LA([[0, 0.05], [0.34, 0.05], [0.37, 0.16], [0.33, 0.3], [0.24, 0.42], [0.12, 0.48], [0, 0.5]], 20), Kh);
+  K.add(CY(0.365, 0.365, 0.07, 20), mat(0x8a6a3a, { roughness: 0.7 }), [0, 0.13, 0]);
+  K.add(S(0.04, 8, 6), GOLD(), [0, 0.51, 0]);
+};
+BUILDERS.pirate_hat = (K) => { // origin: base centre. Black tricorn: crown, three raised flaps, cream band and skull dot.
+  const B = BLACK(), C = mat(0xf2ead6, { roughness: 0.5 });
+  K.add(LA([[0, 0], [0.32, 0], [0.34, 0.1], [0.3, 0.3], [0.2, 0.38], [0, 0.4]], 18), B);
+  K.add(S(1, 12, 8), B, [-0.3, 0.1, 0], [0, 0, -0.5], [0.36, 0.06, 0.3]);
+  K.add(S(1, 12, 8), B, [0.3, 0.1, 0], [0, 0, 0.5], [0.36, 0.06, 0.3]);
+  K.add(S(1, 12, 8), B, [0, 0.1, -0.3], [0.5, 0, 0], [0.3, 0.06, 0.36]);
+  K.add(CY(0.335, 0.34, 0.04, 18), C, [0, 0.08, 0]);
+  K.add(S(1, 8, 6), C, [0, 0.24, 0.32], [0, 0, 0], [0.06, 0.06, 0.02]);
+};
+BUILDERS.eyepatch = (K) => { // origin: patch centre, facing +z. Black oval with two short straps that curve back along the head surface.
+  const B = BLACK();
+  K.add(S(1, 14, 10), B, [0, 0, 0], [0, 0, 0], [0.2, 0.17, 0.05]);
+  // The straps follow a head of about 0.62 units radius, centred 0.25 units to the side of the patch and 0.62 behind it (the item is
+  // 0.8 of a head height at the skeleton). Each ends within about 0.6 units of the patch, so nothing sticks out into the air.
+  K.add(sweep([[-0.17, 0.02, -0.01], [-0.28, 0.04, -0.18], [-0.375, 0.07, -0.33], [-0.42, 0.1, -0.46]], [0.02, 0.02], 6, 10), B); // towards the ear on the patch side
+  K.add(sweep([[0.17, 0.03, 0.0], [0.31, 0.07, 0.06], [0.49, 0.11, 0.03], [0.62, 0.15, -0.04]], [0.02, 0.02], 6, 10), B); // across the brow
+};
+BUILDERS.chef_hat = (K) => { // origin: base centre. White band under five puffed lobes.
+  const W = WHITE();
+  K.add(CY(0.3, 0.27, 0.24, 20), W, [0, 0.12, 0]);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    K.add(S(0.2, 12, 10), W, [Math.cos(a) * 0.2, 0.42, Math.sin(a) * 0.2]);
+  }
+  K.add(S(0.26, 14, 12), W, [0, 0.6, 0]);
+};
+BUILDERS.spatula = (K) => { // origin: the grip. Wooden handle along y, steel neck, flat slotted blade at the bottom.
+  const St = mat(0xb7bcc6, { roughness: 0.35, metalness: 0.5 });
+  K.add(CA(0.04, 0.55, 8), WOOD(), [0, 0.2, 0]);
+  K.add(S(0.055, 8, 6), WOOD(), [0, 0.52, 0]);
+  K.add(CA(0.016, 0.3, 6), St, [0, -0.3, 0]);
+  K.add(S(1, 14, 10), St, [0, -0.62, 0], [0, 0, 0], [0.17, 0.22, 0.02]);
+  for (const x of [-0.07, 0, 0.07]) K.add(CA(0.012, 0.12, 6), DARK(), [x, -0.62, 0.02]);
+};
+BUILDERS.fish = (K) => { // origin: the tail tip (held in the hand). The fish hangs head down, side-on to the viewer.
+  const O = mat(0xff8a4c, { roughness: 0.4 }), F = mat(0xe5532d, { roughness: 0.45 }), Bl = mat(0xffc9a0, { roughness: 0.45 });
+  K.add(CO(0.16, 0.25, 12), F, [0, 0.03, 0], [Math.PI, 0, 0], [1, 1, 0.15]); // tail fin, wide end up
+  K.add(S(0.05, 8, 6), O, [0, -0.1, 0]);
+  K.add(S(1, 14, 12), O, [0, -0.47, 0], [0, 0, 0], [0.2, 0.34, 0.09]);
+  K.add(S(1, 12, 8), Bl, [0, -0.45, 0.03], [0, 0, 0], [0.12, 0.24, 0.07]);
+  K.add(CO(0.09, 0.16, 8), F, [0, -0.4, -0.02], [0, 0, 0], [0.4, 1, 0.5]);
+  K.add(S(0.05, 8, 6), WHITE(), [0.07, -0.64, 0.07]);
+  K.add(S(0.025, 6, 4), BLACK(), [0.07, -0.64, 0.115]);
+};
+
 // ---------- FIT: first estimates, tuned from screenshots ----------
 Object.assign(FIT.pumpkin, {
   crow: fit('hatBrim', [0.12, 0, 0.3], 0.28, [0, -0.3, 0]),
@@ -412,7 +469,7 @@ Object.assign(FIT.pumpkin, {
   neckerchief: fit('neckC', [0, -0.03, 0.02], 0.36),
   bowtie: fit('neck', [0, -0.04, 0.02], 0.26),
   broom: fit('handL', [-0.05, 0.14, 0.05], 0.4, [0, 0, 0.35]),
-  wand: fit('handL', [0, 0.02, 0.05], 0.34, [0, 0, 0.35]),
+  wand: fit('handL', [0.025, -0.02, 0.09], 0.34, [0, 0, -0.08]), // gripped in the claw, star clear of the face, in front of the cape
   cane: fit('handL', [-0.02, 0, 0.05], 0.5, [0, 0, 0.08]),
   cape: fit('neckC', [0, 0, -0.02], 0.6),
 });
@@ -439,4 +496,61 @@ Object.assign(FIT.bat, {
   flashlight: fit('handL', [0.13, 0.15, 0.08], 0.4, [0.3, 0.9, 0]), // turned to point to the viewer's right
   ice_cream: fit('handL', [0.12, 0.11, 0.05], 0.38),
   bowtie: fit('neck', [0, 0, 0.02], 0.24),
+});
+
+// R22 kinds. Rule for this first pass: every entry is copied from the same id's entry in the first kind of KINDS order that has it
+// (head items of the mummy, skeleton and zombie from the ghost, the cat's from the bat); the six new props have fresh numbers.
+// All of them are first estimates written without seeing the four models: Claude Code tunes them from screenshots (task 1j-15).
+Object.assign(FIT.mummy, {
+  pith_helmet: fit('top', [0, -0.04, 0], 0.7),
+  nightcap: fit('top', [0, -0.07, 0], 0.64, [-0.1, 0, 0]),
+  top_hat: fit('top', [0, -0.03, 0], 0.55),
+  monocle: fit('face', [-0.18, 0.02, 0.05], 0.34),
+  neckerchief: fit('neckC', [0, -0.03, 0.02], 0.36),
+  scarf: fit('neckC', [0, -0.045, 0], 0.29),
+  bowtie: fit('neck', [0, -0.04, 0.02], 0.26),
+  flashlight: fit('handL', [0.02, 0.03, 0.08], 0.4, [0.3, 0.9, 0]),
+  candle: fit('handL', [0, 0, 0.05], 0.34),
+  wand: fit('handL', [0.025, -0.02, 0.09], 0.34, [0, 0, -0.08]), // same grip as the pumpkin: clear of the cape
+  cape: fit('neckC', [0, 0, -0.02], 0.6),
+});
+Object.assign(FIT.cat, {
+  hat_witch: fit('top', [0, -0.01, 0], 0.85),
+  top_hat: fit('top', [0, -0.03, 0], 0.55),
+  bow: fit('top', [0.18, -0.06, 0.1], 0.4, [0, 0, -0.35]),
+  monocle: fit('face', [-0.18, 0.02, 0.05], 0.34),
+  bell_collar: fit('neckC', [0, -0.045, 0], 0.33), // sits on the baked golden collar ring: tune
+  bowtie: fit('neck', [0, -0.04, 0.02], 0.26),
+  broom: fit('handL', [-0.05, 0.14, 0.05], 0.4, [0, 0, 0.35]),
+  cane: fit('handL', [-0.02, 0, 0.05], 0.5, [0, 0, 0.08]),
+  fish: fit('handL', [-0.045, -0.03, 0.06], 0.34, [0, 0, 0.15]), // held by the tail in the paw
+  cape: fit('neckC', [0, 0, -0.02], 0.6), // the baked tail may poke through: tune
+});
+Object.assign(FIT.skeleton, {
+  pirate_hat: fit('top', [0, -0.1, 0], 0.8),
+  halo: fit('top', [0, 0.07, 0], 0.52),
+  party_hat: fit('top', [0.1, -0.05, 0], 0.6, [0, 0, -0.25]),
+  eyepatch: fit('face', [-0.15, 0.03, 0.02], 0.8),
+  sunglasses: fit('face', [0, -0.07, 0.03], 0.6),
+  bowtie: fit('neck', [0, -0.04, 0.02], 0.26),
+  flight_scarf: fit('neckC', [0, 0, 0], 0.32),
+  bell_collar: fit('neckC', [0, -0.045, 0], 0.33),
+  ice_cream: fit('handL', [0, 0.04, 0.05], 0.38),
+  tomato_juice: fit('handL', [0, 0.06, 0.05], 0.35),
+  balloon: fit('handL', [0, 0, 0.05], 0.45, [0, 0, -0.2]),
+  cape: fit('neckC', [0, 0, -0.02], 0.6),
+  angel_wings: fit('back', [0, 0.1, -0.05], 0.56),
+});
+Object.assign(FIT.zombie, {
+  chef_hat: fit('top', [0, -0.12, 0], 0.7),
+  party_hat: fit('top', [0.1, -0.05, 0], 0.6, [0, 0, -0.25]),
+  nightcap: fit('top', [0, -0.07, 0], 0.64, [-0.1, 0, 0]),
+  goggles: fit('face', [0, 0.2, 0.03], 0.55),
+  sunglasses: fit('face', [0, -0.07, 0.03], 0.6),
+  neckerchief: fit('neckC', [0, -0.03, 0.02], 0.36),
+  scarf: fit('neckC', [0, -0.045, 0], 0.29),
+  bowtie: fit('neck', [0, -0.04, 0.02], 0.26),
+  spatula: fit('handL', [0.0, 0.44, 0.13], 0.4, [0, 0, 2.9]), // in front of the raised hand, blade up
+  flashlight: fit('handL', [-0.1, 0.28, 0.08], 0.4, [0.3, 0.9, 0]),
+  balloon: fit('handL', [-0.05, 0.27, 0.05], 0.45, [0, 0, -0.2]),
 });

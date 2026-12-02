@@ -6,8 +6,10 @@ protocol StatusMenuActions: AnyObject {
     var pomodoroOn: Bool { get }
     var petSize: PetSize { get }
     var launchAtLoginOn: Bool { get }
+    var ghostVisionOn: Bool { get }
     func menuToggleVisibility()
     func menuTogglePomodoro()
+    func menuToggleGhost()
     func menuChangeBot()
     func menuSetSize(_ size: PetSize)
     func menuToggleLaunchAtLogin()
@@ -21,6 +23,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     private let visibilityItem = NSMenuItem()
     private let pomodoroItem = NSMenuItem()
+    private let ghostItem = NSMenuItem()
     private let changeItem = NSMenuItem()
     private let sizeItem = NSMenuItem()
     private let loginItem = NSMenuItem()
@@ -42,6 +45,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         pomodoroItem.action = #selector(togglePomodoro)
         pomodoroItem.target = self
+
+        ghostItem.title = L10n.t("ghost")
+        ghostItem.action = #selector(toggleGhost)
+        ghostItem.target = self
 
         changeItem.title = L10n.t("change")
         changeItem.action = #selector(changeBot)
@@ -71,6 +78,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.delegate = self
         menu.addItem(visibilityItem)
         menu.addItem(pomodoroItem)
+        menu.addItem(ghostItem)
         menu.addItem(.separator())
         menu.addItem(changeItem)
         menu.addItem(sizeItem)
@@ -92,10 +100,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         pomodoroItem.title = L10n.t(a.pomodoroOn ? "pomoStop" : "pomoStart")
         for (s, mi) in sizeItems { mi.state = (s == a.petSize) ? .on : .off }
         loginItem.state = a.launchAtLoginOn ? .on : .off
+        ghostItem.state = a.ghostVisionOn ? .on : .off
     }
 
     @objc private func toggleVisibility() { actions?.menuToggleVisibility() }
     @objc private func togglePomodoro() { actions?.menuTogglePomodoro() }
+    @objc private func toggleGhost() { actions?.menuToggleGhost() }
     @objc private func changeBot() { actions?.menuChangeBot() }
     @objc private func pickSize(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String, let s = PetSize(rawValue: raw) { actions?.menuSetSize(s) }

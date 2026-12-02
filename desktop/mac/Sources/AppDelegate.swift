@@ -122,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "native": true,
             "debug": Settings.debugLog,
         ]
-        if let p = Settings.pet { state["pet"] = ["fullness": p.fullness, "mood": p.mood, "at": p.at] }
+        if let p = Settings.pet { state["pet"] = ["fullness": p.fullness, "mood": p.mood, "at": p.at, "ghost": Settings.ghostVision] as [String: Any] }
         bridge.send(set: state)
     }
 
@@ -192,8 +192,10 @@ extension AppDelegate: WebBridgeDelegate {
     }
 
     /// The page's pet state after every feed or pet (design 21.14); sent back in pushState after the next ready.
-    func bridgePet(fullness: Double, mood: Double, at: Double) {
+    func bridgePet(fullness: Double, mood: Double, at: Double, ghost: Bool?) {
         Settings.pet = Settings.Pet(fullness: fullness, mood: mood, at: at)
+        if let g = ghost { Settings.ghostVision = g } // the Ghost Vision choice rides on the pet message (design 25.11)
+        statusMenu?.refresh()
     }
 
     func bridgeNeedsReload() { reloadPage() }
@@ -236,6 +238,9 @@ extension AppDelegate: StatusMenuActions {
 
     func menuToggleVisibility() { toggle() }
     func menuTogglePomodoro() { bridge.sendPomodoro(!pomodoro) } // the page answers with a `pomo` message
+    var ghostVisionOn: Bool { Settings.ghostVision }
+    /// The page applies it and posts the usual `pet` message, which updates Settings.ghostVision (and then the checkmark).
+    func menuToggleGhost() { bridge.send(set: ["ghost": !Settings.ghostVision]) }
     func menuChangeBot() { openLab() }
     func menuSetSize(_ size: PetSize) { applySize(size) }
     func menuToggleLaunchAtLogin() { setLaunchAtLogin(!launchAtLoginOn) }

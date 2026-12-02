@@ -1,23 +1,26 @@
 // Bot-o-Lantern: pure data and logic. No DOM, no three.js, no Math.random, so node tests can import it.
 // One whole character per bot, dressed from a per-kind wardrobe. No recolouring: every kind keeps its original texture.
 // recipe = { kind, eye, finish, head, face, neck, hand, back, mood }
-//   kind    0 pumpkin, 1 ghost, 2 bat
+//   kind    0 pumpkin, 1 ghost, 2 bat, 3 mummy, 4 cat, 5 skeleton, 6 zombie (weekday order, Monday to Sunday: never reorder)
 //   eye     0..17 = glow colour (0..5) * 3 + intensity level (0..2)
-//   finish  0 jelly gloss, 1 vinyl matte, 2 glow in the dark, 3 gold, 4 holo (3 and 4 are legendary)
+//   finish  0 jelly gloss, 1 vinyl matte, 2 glow in the dark, 3 gold, 4 holo, 5 ghost. Anyone may pick any finish in the lab; the
+//           "legendary" tier comes only from a summon: a recipe that is exactly traits(serial) with a gold or holo finish (R25.3)
 //   head, face, neck, hand, back  index into WARDROBE[kind][slot] (0 is always 'none')
 //   mood    0 idle, 1 happy, 2 thinking, 3 sleepy, 4 startled
 
-export const KINDS = ['pumpkin', 'ghost', 'bat'];
+// Seven kinds, one for every night of the week. The index is the weekday (0 Monday .. 6 Sunday) and is stored in the build
+// code and the serial's trait draw, so the order is fixed.
+export const KINDS = ['pumpkin', 'ghost', 'bat', 'mummy', 'cat', 'skeleton', 'zombie'];
 
-// Stage colour per kind (the lab backdrop, thumbnails, the cover card).
-export const STAGE = ['#E3D4F7', '#D3F0E4', '#FFDCC8'];
+// Stage colour per kind (the lab backdrop, thumbnails, the cover card, the wall tiles), in KINDS order.
+export const STAGE = ['#E3D4F7', '#D3F0E4', '#FFDCC8', '#F5E6C4', '#DCE6FA', '#FADADF', '#DDF5C9'];
 
 // Field sizes: value count and bit width. Order is fixed (it defines the build code).
 // The slot fields are sized for the largest list; isValidRecipe also checks the kind's own list length.
 export const FIELDS = [
-  ['kind', 3, 2],
+  ['kind', 7, 3],
   ['eye', 18, 5],
-  ['finish', 5, 3], // 3 and 4 only come from a summon or a serial, never from the build UI
+  ['finish', 6, 3], // all six are pickable in the lab (R25.3); only a summon can make a gold or holo bot "legendary"
   ['head', 8, 3],
   ['face', 4, 2],
   ['neck', 4, 2],
@@ -55,6 +58,35 @@ export const WARDROBE = {
     hand: ['none', 'tomato_juice', 'flashlight', 'ice_cream'],
     back: ['none'],
   },
+  // The four kinds below were added by R22 (2026-12-01). Items marked * are new procedural props in wardrobe.js.
+  mummy: {
+    head: ['none', 'pith_helmet', 'nightcap', 'top_hat'], // pith_helmet*
+    face: ['none', 'monocle'],
+    neck: ['none', 'neckerchief', 'scarf', 'bowtie'],
+    hand: ['none', 'flashlight', 'candle', 'wand'],
+    back: ['none', 'cape'],
+  },
+  cat: {
+    head: ['none', 'hat_witch', 'top_hat', 'bow'],
+    face: ['none', 'monocle'],
+    neck: ['none', 'bell_collar', 'bowtie'],
+    hand: ['none', 'broom', 'cane', 'fish'], // fish*
+    back: ['none', 'cape'],
+  },
+  skeleton: {
+    head: ['none', 'pirate_hat', 'halo', 'party_hat'], // pirate_hat*
+    face: ['none', 'eyepatch', 'sunglasses'], // eyepatch*
+    neck: ['none', 'bowtie', 'flight_scarf', 'bell_collar'],
+    hand: ['none', 'ice_cream', 'tomato_juice', 'balloon'],
+    back: ['none', 'cape', 'angel_wings'],
+  },
+  zombie: {
+    head: ['none', 'chef_hat', 'party_hat', 'nightcap'], // chef_hat*
+    face: ['none', 'goggles', 'sunglasses'],
+    neck: ['none', 'neckerchief', 'scarf', 'bowtie'],
+    hand: ['none', 'spatula', 'flashlight', 'balloon'], // spatula*
+    back: ['none'],
+  },
 };
 
 // Items that load from public/models/acc/<id>.glb. Every other item id is built procedurally in code.
@@ -78,25 +110,49 @@ export const COSTUMES = {
     { id: 'pilot', slots: { head: 'goggles', neck: 'flight_scarf', hand: 'flashlight' } },
     { id: 'shades', slots: { face: 'sunglasses', neck: 'bowtie', hand: 'ice_cream' } },
   ],
+  // R22 kinds (name copy: costume.<kind>.<id>)
+  mummy: [
+    { id: 'explorer', slots: { head: 'pith_helmet', neck: 'neckerchief', hand: 'flashlight' } },
+    { id: 'bedtime', slots: { head: 'nightcap', neck: 'scarf', hand: 'candle' } },
+    { id: 'magician', slots: { head: 'top_hat', hand: 'wand', back: 'cape' } },
+  ],
+  cat: [
+    { id: 'witch', slots: { head: 'hat_witch', neck: 'bell_collar', hand: 'broom' } },
+    { id: 'gentleman', slots: { head: 'top_hat', face: 'monocle', hand: 'cane' } },
+    { id: 'snack', slots: { head: 'bow', neck: 'bowtie', hand: 'fish' } },
+  ],
+  skeleton: [
+    { id: 'pirate', slots: { head: 'pirate_hat', face: 'eyepatch', back: 'cape' } },
+    { id: 'good_bones', slots: { head: 'halo', neck: 'bell_collar', back: 'angel_wings' } },
+    { id: 'beach', slots: { face: 'sunglasses', neck: 'flight_scarf', hand: 'ice_cream' } },
+  ],
+  zombie: [
+    { id: 'chef', slots: { head: 'chef_hat', neck: 'neckerchief', hand: 'spatula' } },
+    { id: 'lab', slots: { face: 'goggles', neck: 'scarf', hand: 'flashlight' } },
+    { id: 'party', slots: { head: 'party_hat', face: 'sunglasses', hand: 'balloon' } },
+  ],
 };
 
 // Eye glow colours and the three intensity levels.
 export const EYE_COLORS = ['#8CFF3A', '#FFB020', '#FF4F8B', '#4FD8FF', '#B07CFF', '#FFF4D6'];
-export const EYE_LEVELS = [0.55, 1, 1.6];
+export const EYE_LEVELS = [0.6, 1, 1.8]; // soft, normal, bright (R25.2.3)
 export const eyeColorOf = (e) => Math.floor(e / 3);
 export const eyeLevelOf = (e) => e % 3;
 export const makeEye = (color, level) => color * 3 + level;
 
-export const FINISHES = ['jelly', 'vinyl', 'glow', 'gold', 'holo'];
-export const PICKABLE_FINISHES = 3; // the build UI offers 0..2 only
-export const FIRST_LEGENDARY = 3;
+export const FINISHES = ['jelly', 'vinyl', 'glow', 'gold', 'holo', 'ghost'];
+export const PICKABLE_FINISHES = 6; // the lab offers every finish (R25.3)
+export const FIRST_LEGENDARY = 3; // kept for old imports: gold is 3, holo is 4
+export const LEGENDARY_FINISHES = [3, 4]; // the finishes a summon needs to be legendary
+export const isLegendaryFinish = (f) => f === 3 || f === 4;
+const SHINY_FINISHES = [2, 3, 4, 5]; // glow, gold, holo and ghost each count one point towards "rare"
 
 export const MOODS = ['idle', 'happy', 'thinking', 'sleepy', 'startled'];
 
 export const DEFAULT = Object.freeze({ kind: 0, eye: 1, finish: 0, head: 0, face: 0, neck: 0, hand: 0, back: 0, mood: 0 });
 
 export const SERIAL_MAX = 9999;
-const VERSION = 3; // 1 was head/body/item, 2 was the palette + accessory recipe; old codes decode to null on purpose
+const VERSION = 4; // 1 was head/body/item, 2 the palette + accessory recipe, 3 the three-kind wardrobe; old codes decode to null on purpose
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 const kindName = (k) => (typeof k === 'string' ? k : KINDS[k]);
@@ -171,7 +227,7 @@ function check4(bits) {
 
 const pushBits = (out, v, w) => { for (let i = w - 1; i >= 0; i--) out.push((v >> i) & 1); };
 
-// Build code: 3-bit version + 25 field bits + 4-bit check = 32 bits, padded to 36, six base64url chars.
+// Build code: 3-bit version + 26 field bits + 4-bit check = 33 bits, padded to 36, six base64url chars.
 export function encode(recipe) {
   const r = sanitize(recipe);
   const bits = [];
@@ -227,8 +283,11 @@ export function validSerial(s) {
   return Number.isInteger(s) && s >= 0 && s <= SERIAL_MAX;
 }
 
-// Cumulative finish odds for a serial: jelly 50%, vinyl 28%, glow 14%, gold 4%, holo 4%. Legendary = gold or holo (8%).
+// Cumulative finish odds for a serial. The old cuts are kept: 0.5 vinyl starts, 0.78 glow, 0.92 gold, 0.96 holo, so legendary
+// (gold or holo, from a summon) is exactly 8 %. Since R25 the top 6 % of the old jelly range (0.44 to 0.5) is the ghost finish:
+// jelly 44 %, ghost 6 %, vinyl 28 %, glow 14 %, gold 4 %, holo 4 %.
 export const FINISH_CUTS = [0.5, 0.78, 0.92, 0.96];
+export const GHOST_FROM = 0.44;
 
 // Share of serials that come out wearing a full costume (the rest get a free mix of slots).
 export const COSTUME_ODDS = 0.5;
@@ -240,10 +299,10 @@ export function traits(serial) {
   const s = validSerial(serial) ? serial : 0;
   const rnd = mulberry32((Math.imul(s + 1, 2654435761) ^ SALT) >>> 0);
   const pick = (n) => Math.min(n - 1, Math.floor(rnd() * n));
-  const kind = pick(3);
+  const kind = pick(KINDS.length); // uniform over the seven kinds
   const eye = pick(18);
   const f = rnd();
-  const finish = f < FINISH_CUTS[0] ? 0 : f < FINISH_CUTS[1] ? 1 : f < FINISH_CUTS[2] ? 2 : f < FINISH_CUTS[3] ? 3 : 4;
+  const finish = f < GHOST_FROM ? 0 : f < FINISH_CUTS[0] ? 5 : f < FINISH_CUTS[1] ? 1 : f < FINISH_CUTS[2] ? 2 : f < FINISH_CUTS[3] ? 3 : 4;
   const base = { kind, eye, finish, head: 0, face: 0, neck: 0, hand: 0, back: 0, mood: 0 };
   const kn = KINDS[kind];
   let out;
@@ -259,17 +318,120 @@ export function traits(serial) {
 
 export const pad4 = (n) => String(n).padStart(4, '0');
 
-// ---------- tier: legendary = gold or holo finish; rare = four or more points ----------
-// A point is each worn item, the glow-in-the-dark finish, and the brightest eye level.
-// A costume alone (three items) is common; it turns rare with a glow finish or the brightest eyes.
-// Measured over serials 0..9999: common 52.06 %, rare 39.94 %, legendary 8.00 %.
+// ---------- tier: legendary only from a summon; rare = four or more points (R25.3) ----------
+// A point is each worn item, a glow, gold, holo or ghost finish, and the brightest eye level.
+// A costume alone (three items) is common; it turns rare with one of those finishes or the brightest eyes.
+// LEGENDARY: a recipe is legendary only when it is exactly traits(serial) for that serial and its finish is gold or holo (a summon,
+// or a #s= link). A hand-built recipe is never legendary, whatever its finish: it can be rare through the points.
+// Measured over serials 0..9999 with seven kinds and the ghost finish (design 25.4, Claude Code, 2026-12-02): common 45.76 %,
+// rare 46.24 %, legendary 8.00 %. Before the ghost finish (design 22.9): common 48.36 %, rare 43.64 %, legendary 8.00 %, whole
+// costumes 50.30 %. Rare moved +2.6 points, under the 6-point limit, so the rule is unchanged. Legendary does not move (the finish
+// cuts above 0.5 are unchanged).
 export const TIERS = ['common', 'rare', 'legendary'];
-export const isLegendary = (recipe) => sanitize(recipe).finish >= FIRST_LEGENDARY;
-export function tierOf(recipe) {
+// True when the recipe is exactly what traits(serial) gives for that serial.
+export function isSummon(recipe, serial) {
+  if (!validSerial(serial)) return false;
+  const r = sanitize(recipe), s = traits(serial);
+  return FIELDS.every(([k]) => r[k] === s[k]);
+}
+export function tierOf(recipe, serial = null) {
   const r = sanitize(recipe);
-  if (r.finish >= FIRST_LEGENDARY) return 'legendary';
-  const score = wornItems(r).length + (r.finish === 2 ? 1 : 0) + (eyeLevelOf(r.eye) === 2 ? 1 : 0);
+  if (isLegendaryFinish(r.finish) && isSummon(r, serial)) return 'legendary';
+  const score = wornItems(r).length + (SHINY_FINISHES.includes(r.finish) ? 1 : 0) + (eyeLevelOf(r.eye) === 2 ? 1 : 0);
   return score >= 4 ? 'rare' : 'common';
+}
+export const isLegendary = (recipe, serial = null) => tierOf(recipe, serial) === 'legendary';
+
+// ---------- weekdays (R22.1): KINDS is in weekday order, Monday first; Date.getDay() counts Sunday as 0 ----------
+// kindOfWeekday and weekdayOfKind are inverse bijections between the seven JS weekdays and the seven kinds.
+// Any integer is accepted (it wraps); anything else gives -1. tonightKind is the only reader of the clock.
+export const kindOfWeekday = (jsDay) => (Number.isInteger(jsDay) ? (((jsDay + 6) % 7) + 7) % 7 : -1);
+export function weekdayOfKind(kind) {
+  const i = typeof kind === 'string' ? KINDS.indexOf(kind) : kind;
+  return Number.isInteger(i) && i >= 0 && i < KINDS.length ? (i + 1) % 7 : -1;
+}
+// The kind for the visitor's local weekday (Mon pumpkin .. Sun zombie). An invalid date gives the default kind.
+export function tonightKind(date = new Date()) {
+  const d = date instanceof Date ? date.getDay() : NaN;
+  return Number.isNaN(d) ? DEFAULT.kind : kindOfWeekday(d);
+}
+
+// ---------- the bot wall (R23.3): 35 serials, five per kind ----------
+// Flat array, kind-major: slice [5k, 5k + 5) is the column of KINDS[k], ascending. Pure and deterministic (only traits and
+// tierOf are used; no Math.random, no clock, no language). Rules (design 23.2):
+//   1. each kind starts with the first five serials >= 1 whose traits(serial).kind is that kind;
+//   2. a column without a 'rare' tile swaps its last 'common' tile (else its last tile) for the next 'rare' serial of that kind;
+//   3. while the wall has fewer than three 'legendary' tiles, the first kind (KINDS order) with no legendary tile swaps its
+//      last 'common' tile (else a 'rare' one, only if the column keeps another rare) for its next 'legendary' serial.
+//   4. (R25.3.7) every column then shows a mix of finishes: at least one jelly tile and one tile that is vinyl, glow or ghost. A
+//      missing one swaps in the next serial of that kind with such a finish, in place of the last 'common' tile that is not the only
+//      tile giving the other half of the mix. Rules 2 and 3 are never undone (only 'common' tiles are swapped here).
+// The tile images in public/img/wall depend on this result: re-render them after any change to traits, tierOf, a wardrobe or a costume.
+export const WALL_PER_KIND = 5;
+export const WALL_MIN_LEGENDARY = 3;
+let wallCache = null;
+export function wallSerials() {
+  if (wallCache) return wallCache.slice();
+  const next = KINDS.map(() => 1); // per kind: the next serial still to look at (only ever moves forward, so serials never repeat)
+  // The next serial >= next[k] of kind k (with tier `want` and a finish accepted by `finOk`, when given), or null once 9999 is passed.
+  const take = (k, want, finOk) => {
+    for (let s = next[k]; s <= SERIAL_MAX; s++) {
+      const r = traits(s);
+      if (r.kind !== k) continue;
+      const tier = tierOf(r, s);
+      if ((want && tier !== want) || (finOk && !finOk(r.finish))) continue;
+      next[k] = s + 1;
+      return { s, tier, fin: r.finish };
+    }
+    next[k] = SERIAL_MAX + 1;
+    return null;
+  };
+  const cols = KINDS.map((_, k) => {
+    const col = [];
+    for (let i = 0; i < WALL_PER_KIND; i++) { const e = take(k); if (e) col.push(e); }
+    return col;
+  });
+  // Replace the last tile whose tier is in `tiers`; false when there is none.
+  const swapLast = (col, tiers, e) => {
+    for (let i = col.length - 1; i >= 0; i--) if (tiers.includes(col[i].tier)) { col[i] = e; return true; }
+    return false;
+  };
+  const count = (col, tier) => col.filter((e) => e.tier === tier).length;
+  cols.forEach((col, k) => {
+    if (!col.length || count(col, 'rare')) return;
+    const e = take(k, 'rare');
+    if (e && !swapLast(col, ['common'], e)) col[col.length - 1] = e;
+  });
+  const skip = new Set();
+  while (cols.reduce((a, c) => a + count(c, 'legendary'), 0) < WALL_MIN_LEGENDARY) {
+    const k = cols.findIndex((c, i) => c.length && !skip.has(i) && !count(c, 'legendary'));
+    if (k < 0) break;
+    const e = take(k, 'legendary');
+    if (!e) { skip.add(k); continue; }
+    if (swapLast(cols[k], ['common'], e)) continue;
+    if (count(cols[k], 'rare') >= 2 && swapLast(cols[k], ['rare'], e)) continue;
+    skip.add(k);
+  }
+  // rule 4: a mix of finishes in every column
+  const isJelly = (f) => f === 0, isOther = (f) => f === 1 || f === 2 || f === 5;
+  const has = (col, test) => col.some((e) => test(e.fin));
+  const mix = (col, k, need, needTest, otherTest) => { // add a tile that passes needTest, keeping one that passes otherTest
+    const e = take(k, null, needTest);
+    if (!e || e.tier === 'legendary') return;
+    for (let i = col.length - 1; i >= 0; i--) {
+      if (col[i].tier !== 'common') continue;
+      const rest = col.filter((_, j) => j !== i);
+      if (!rest.some((x) => otherTest(x.fin)) && !otherTest(e.fin)) continue; // would lose the other half of the mix
+      col[i] = e; return;
+    }
+  };
+  cols.forEach((col, k) => {
+    if (!col.length) return;
+    if (!has(col, isJelly)) mix(col, k, 'jelly', isJelly, isOther);
+    if (!has(col, isOther)) mix(col, k, 'other', isOther, isJelly);
+  });
+  wallCache = cols.flatMap((col) => col.map((e) => e.s).sort((a, b) => a - b));
+  return wallCache.slice();
 }
 
 // ---------- lab helpers (pure, so the keyboard and Surprise me behaviour is testable) ----------
@@ -349,7 +511,7 @@ const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 // Fixed field order, version-prefixed. Returns null for an invalid serial or recipe.
 export function canonical(serial, recipe) {
   if (!validSerial(serial) || !isValidRecipe(recipe)) return null;
-  return ['bol3', serial, ...FIELDS.map(([k]) => recipe[k])].join('|');
+  return ['bol4', serial, ...FIELDS.map(([k]) => recipe[k])].join('|');
 }
 
 // RFC 4648 base32 without padding.

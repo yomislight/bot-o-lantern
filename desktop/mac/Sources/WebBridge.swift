@@ -13,7 +13,7 @@ protocol WebBridgeDelegate: AnyObject {
     func bridgeLogin(_ on: Bool)
     func bridgeOpenLab()
     func bridgePomo(_ on: Bool)
-    func bridgePet(fullness: Double, mood: Double, at: Double)
+    func bridgePet(fullness: Double, mood: Double, at: Double, ghost: Bool?)
     func bridgeNeedsReload()
 }
 
@@ -53,7 +53,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             if let on = (body["on"] as? NSNumber)?.boolValue { delegate?.bridgePomo(on) }
         case "pet":
             guard let f = number(body["fullness"]), let m = number(body["mood"]), let at = (body["at"] as? NSNumber)?.doubleValue else { return }
-            delegate?.bridgePet(fullness: f, mood: m, at: at)
+            delegate?.bridgePet(fullness: f, mood: m, at: at, ghost: (body["ghost"] as? NSNumber)?.boolValue)
         case "log":
             break // already logged above when debug is on; the page only sends it then
         default:

@@ -1,7 +1,7 @@
 // Property tests. Run from tests/: `npm install` once, then `npm test` (= node --test).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 import fc from 'fast-check';
 
@@ -17,7 +17,7 @@ const { STR } = await load('../public/i18n.js');
 const emotion = await load('../public/emotion.js');
 const speech = await load('../public/speech.js');
 
-const { FIELDS, KINDS, SLOTS, WARDROBE, COSTUMES, GLB_ITEMS, SERIAL_MAX, DEFAULT, EYE_COLORS, EYE_LEVELS, MOODS, FINISHES, STAGE, FIRST_LEGENDARY, PICKABLE_FINISHES,
+const { FIELDS, KINDS, SLOTS, WARDROBE, COSTUMES, GLB_ITEMS, SERIAL_MAX, DEFAULT, EYE_COLORS, EYE_LEVELS, MOODS, FINISHES, STAGE, FIRST_LEGENDARY, PICKABLE_FINISHES, LEGENDARY_FINISHES, isLegendaryFinish, isSummon, FINISH_CUTS, GHOST_FROM,
   encode, decode, sanitize, isValidRecipe, traits, localName, tierOf, isLegendary, cycleField, surprise, mulberry32, makeEye, eyeColorOf, eyeLevelOf,
   itemId, itemIndex, wornItems, applyCostume, costumeOf, visibleSlots,
   canonical, base32, signCheck, checkFromMac, isCheckCode, sameCheck, resolveBot, recipeForVerify, parseSerial, CHECK_LEN } = bots;
@@ -43,10 +43,10 @@ function changeOne(r, field) {
 
 test('recipe shape is {kind, eye, finish, head, face, neck, hand, back, mood}', () => {
   assert.deepEqual(FIELDS.map(([k]) => k), ['kind', 'eye', 'finish', 'head', 'face', 'neck', 'hand', 'back', 'mood']);
-  assert.deepEqual(FIELDS.map(([, n, w]) => [n, w]), [[3, 2], [18, 5], [5, 3], [8, 3], [4, 2], [4, 2], [8, 3], [4, 2], [5, 3]]);
+  assert.deepEqual(FIELDS.map(([, n, w]) => [n, w]), [[7, 3], [18, 5], [6, 3], [8, 3], [4, 2], [4, 2], [8, 3], [4, 2], [5, 3]]);
   for (const [k, n, w] of FIELDS) assert.ok(n <= 2 ** w, `${k} fits its bit width`);
   const fieldBits = FIELDS.reduce((a, [, , w]) => a + w, 0);
-  assert.equal(fieldBits, 25);
+  assert.equal(fieldBits, 26);
   assert.ok(3 + fieldBits + 4 <= 36, 'version + fields + check fit six base64url characters');
   assert.deepEqual(SLOTS, ['head', 'face', 'neck', 'hand', 'back']);
   assert.ok(isValidRecipe(DEFAULT));
@@ -79,8 +79,9 @@ test('option tables match the recipe field sizes', () => {
 
 test('wardrobe sanity: every visible slot offers at least two items, with the listed exceptions', () => {
   // One item is fine for pumpkin face, bat face and pumpkin back (owner brief). Ghost back also has one (angel wings): the brief's
-  // catalogue gives it a single item, so it is listed here too. Hidden slots are exactly ghost face and bat back.
-  const oneIsFine = new Set(['pumpkin.face', 'bat.face', 'pumpkin.back', 'ghost.back']);
+  // catalogue gives it a single item. R22.6 adds the same for the mummy and the cat (monocle, cape). Hidden slots are exactly
+  // ghost face, bat back and zombie back.
+  const oneIsFine = new Set(['pumpkin.face', 'bat.face', 'pumpkin.back', 'ghost.back', 'mummy.face', 'mummy.back', 'cat.face', 'cat.back']);
   const hidden = [];
   for (const k of KINDS) {
     for (const s of SLOTS) {
@@ -90,7 +91,7 @@ test('wardrobe sanity: every visible slot offers at least two items, with the li
     }
     assert.deepEqual(visibleSlots(k), SLOTS.filter((s) => WARDROBE[k][s].length > 1));
   }
-  assert.deepEqual(hidden.sort(), ['bat.back', 'ghost.face']);
+  assert.deepEqual(hidden.sort(), ['bat.back', 'ghost.face', 'zombie.back']);
 });
 
 test('wardrobe helpers agree with the recipe, and slot values are checked against the kind', () => {
@@ -141,10 +142,12 @@ test('decode never throws and only returns valid recipes', () => {
   fc.assert(fc.property(fc.string({ maxLength: 8 }), (s) => { const r = decode(s); assert.ok(r === null || isValidRecipe(r)); }));
 });
 
-test('codes from older recipes (versions 1 and 2) are rejected', () => {
+test('codes from older recipes (versions 1 to 3) are rejected', () => {
   assert.equal(decode('IAAAAA'), null); // first three bits are 001, the head/body/item recipe
   assert.equal(decode('QAAAAA'), null); // first three bits are 010, the palette + accessory recipe
-  assert.notEqual(encode(DEFAULT).slice(0, 1), 'Q', 'a v3 code never starts with the v2 header');
+  assert.equal(decode('YAAAAA'), null); // first three bits are 011, the three-kind wardrobe recipe (version 3)
+  assert.notEqual(encode(DEFAULT).slice(0, 1), 'Q', 'a v4 code never starts with the v2 header');
+  assert.ok(/^[g-v]/.test(encode(DEFAULT)), 'a v4 code starts with the 100 header (base64url g..v)');
 });
 
 test('build code length is six characters and every field change alters it', () => {
@@ -169,34 +172,84 @@ test('traits(serial) is deterministic and valid for all serials', () => {
   }), { numRuns: 500 });
 });
 
-// Tier targets over serials 0..9999 (design §19.4). legendary = finish 8 % (unchanged). rare = score >= 4, where a costume alone
-// scores 3, so a costume is rare only with a glow finish or the brightest eyes. Measured by Claude Code over serials 0..9999:
-// common 52.06 %, rare 39.94 %, legendary 8.00 %.
-const TARGET = { legendary: 0.08, rare: 0.3994, common: 0.5206 };
-const TOL = { legendary: 0.015, rare: 0.02, common: 0.02 };
+// Tier targets over serials 0..9999. Legendary is a summon with a gold or holo finish: the finish draw above 0.5 did not change with the
+// seven kinds or with the ghost finish, so that target is exact. Rare and common were measured with seven kinds BEFORE the ghost finish
+// (design 22.9: rare 43.64 %, common 48.36 %). The ghost finish (6 % of serials, one rare point like glow) moves them a little and
+// they are NOT re-measured yet (design 25.4, task 1l-9): until then they keep those numbers with a wide tolerance. Claude Code
+// measures them, writes the numbers into TARGET, design 25.4 and the bots.js comment, and puts RARE_COMMON_TOL back to 0.02.
+// If rare moved by more than 6 points, stop and report instead of changing the rule (R25.3.6).
+const TARGET = { legendary: 0.08, rare: 0.4624, common: 0.4576 };
+const RARE_COMMON_TOL = 0.02; // measured 2026-12-02 with the ghost finish (task 1l-9)
+const TOL = { legendary: 0.015, rare: RARE_COMMON_TOL, common: RARE_COMMON_TOL };
 
-test('serial to traits: legendary means gold or holo, and the rarity mix stays near its design', () => {
+test('serial to traits: a gold or holo summon is legendary, and the rarity mix stays near its design', () => {
   let legendary = 0, rare = 0, costumes = 0;
-  const kinds = [0, 0, 0], finishes = [0, 0, 0, 0, 0];
+  const kinds = KINDS.map(() => 0), finishes = FINISHES.map(() => 0);
   for (let s = 0; s <= SERIAL_MAX; s++) {
     const r = traits(s);
     kinds[r.kind]++; finishes[r.finish]++;
     if (costumeOf(r)) costumes++;
-    const tier = tierOf(r);
-    assert.equal(tier === 'legendary', r.finish >= FIRST_LEGENDARY, `serial ${s}`);
-    assert.equal(isLegendary(r), r.finish >= FIRST_LEGENDARY);
+    const tier = tierOf(r, s);
+    assert.equal(tier === 'legendary', isLegendaryFinish(r.finish), `serial ${s}`);
+    assert.equal(isLegendary(r, s), isLegendaryFinish(r.finish));
+    assert.ok(isSummon(r, s));
+    assert.notEqual(tierOf(r), 'legendary', `serial ${s}: without its serial a recipe is never legendary`);
     if (tier === 'legendary') legendary++;
     if (tier === 'rare') rare++;
   }
   const n = SERIAL_MAX + 1;
   const share = { legendary: legendary / n, rare: rare / n, common: (n - legendary - rare) / n };
+  console.log('tier shares over serials 0..9999 (record in design 25.4):', JSON.stringify(share), 'costumes', (costumes / n).toFixed(4), 'kinds', JSON.stringify(kinds.map((c) => +(c / n).toFixed(4))), 'finishes', JSON.stringify(finishes.map((c) => +(c / n).toFixed(4))));
   for (const t of ['legendary', 'rare', 'common']) {
     assert.ok(Math.abs(share[t] - TARGET[t]) <= TOL[t], `${t} share ${share[t].toFixed(4)}, target ${TARGET[t]} +- ${TOL[t]} (all: ${JSON.stringify(share)})`);
   }
-  assert.ok(costumes / n > 0.46 && costumes / n < 0.56, `costume share ${costumes / n} (half by design, plus free mixes that happen to match one)`);
-  kinds.forEach((c, i) => assert.ok(c / n > 0.28 && c / n < 0.39, `kind ${i} share ${c / n}`));
-  assert.ok(finishes[0] / n > 0.44 && finishes[0] / n < 0.56, 'jelly share');
-  assert.ok(finishes[3] > 0 && finishes[4] > 0, 'gold and holo both occur');
+  assert.ok(Math.abs(share.legendary - 0.08) < 1e-9, 'the finish draw above 0.5 is untouched, so legendary stays exactly 8.00 %');
+  assert.ok(costumes / n > 0.45 && costumes / n < 0.58, `costume share ${costumes / n} (half by design, plus free mixes that happen to match one)`);
+  kinds.forEach((c, i) => assert.ok(Math.abs(c / n - 1 / KINDS.length) < 0.03, `kind ${i} share ${c / n}, expected about ${1 / KINDS.length}`)); // property 12
+  assert.ok(kinds.every((c) => c > 0), 'every kind occurs');
+  // finish odds (R25.3.6): jelly 44 %, ghost 6 %, vinyl 28 %, glow 14 %, gold 4 %, holo 4 %
+  const near = (f, want) => Math.abs(finishes[f] / n - want) < 0.02;
+  assert.ok(near(0, 0.44) && near(5, 0.06) && near(1, 0.28) && near(2, 0.14) && near(3, 0.04) && near(4, 0.04), `finish shares ${JSON.stringify(finishes.map((c) => c / n))}`);
+});
+
+test('R25.3: the ghost finish is carved from jelly, the cuts above 0.5 are unchanged, and every finish is pickable', () => {
+  assert.equal(FINISHES.length, 6);
+  assert.equal(FINISHES[5], 'ghost');
+  assert.equal(PICKABLE_FINISHES, 6);
+  assert.deepEqual(LEGENDARY_FINISHES, [3, 4]);
+  assert.deepEqual(FINISH_CUTS, [0.5, 0.78, 0.92, 0.96]);
+  assert.equal(GHOST_FROM, 0.44);
+  assert.deepEqual(FINISHES.map((_, i) => isLegendaryFinish(i)), [false, false, false, true, true, false]);
+  assert.deepEqual([0.2, 0.43, 0.44, 0.49, 0.5, 0.77, 0.78, 0.91, 0.92, 0.95, 0.96, 0.99].map((f) => (f < GHOST_FROM ? 0 : f < FINISH_CUTS[0] ? 5 : f < FINISH_CUTS[1] ? 1 : f < FINISH_CUTS[2] ? 2 : f < FINISH_CUTS[3] ? 3 : 4)), [0, 0, 5, 5, 1, 1, 2, 2, 3, 3, 4, 4]);
+  for (let f = 0; f < 6; f++) assert.ok(isValidRecipe({ ...DEFAULT, finish: f }), `finish ${f} is valid`);
+  assert.equal(isValidRecipe({ ...DEFAULT, finish: 6 }), false);
+  assert.deepEqual(decode(encode({ ...DEFAULT, finish: 5 })), { ...DEFAULT, finish: 5 }, 'a ghost bot round-trips in the same build code version');
+  assert.ok(decode(encode({ ...DEFAULT, finish: 3 })) !== null, 'old gold codes stay valid');
+});
+
+test('R25.3.4: legendary only comes from a summon, never from a hand-built recipe', () => {
+  assert.deepEqual(EYE_LEVELS, [0.6, 1, 1.8]);
+  fc.assert(fc.property(recipeArb, serialArb, (r, s) => {
+    // a hand-built recipe is never legendary, whatever its finish and whichever serial it is shown with
+    if (!isSummon(r, s)) assert.notEqual(tierOf(r, s), 'legendary');
+    assert.notEqual(tierOf(r), 'legendary');
+    assert.notEqual(tierOf(r, null), 'legendary');
+    for (const f of [3, 4]) assert.notEqual(tierOf({ ...r, finish: f }), 'legendary', 'gold or holo without a summon');
+  }), { numRuns: 300 });
+  let checked = 0;
+  for (let s = 0; s <= SERIAL_MAX && checked < 40; s++) {
+    const r = traits(s);
+    if (!isLegendaryFinish(r.finish)) continue;
+    checked++;
+    assert.equal(tierOf(r, s), 'legendary', `serial ${s} is a legendary summon`);
+    assert.notEqual(tierOf({ ...r, mood: (r.mood + 1) % 5 }, s), 'legendary', 'one changed field breaks the summon');
+    assert.notEqual(tierOf(r, (s + 1) % (SERIAL_MAX + 1)), 'legendary', 'the same recipe with another serial is not a summon');
+  }
+  assert.equal(checked, 40);
+  // hand-built shiny finishes count as rare points: costume (3) + gold = 4 = rare
+  const costume = applyCostume({ ...DEFAULT, kind: 0 }, COSTUMES.pumpkin[0].id);
+  for (const f of [2, 3, 4, 5]) assert.equal(tierOf({ ...costume, finish: f }), 'rare', `finish ${f} adds a point`);
+  for (const f of [0, 1]) assert.equal(tierOf({ ...costume, finish: f }), 'common');
 });
 
 test('traits: the outfit draws are deterministic, every slot is used, and the hidden slots stay empty', () => {
@@ -206,12 +259,12 @@ test('traits: the outfit draws are deterministic, every slot is used, and the hi
     const r = traits(s);
     for (const w of wornItems(r)) seen[KINDS[r.kind]][w.slot].add(w.id);
     const c = costumeOf(r);
-    if (c) costumeIds.add(c);
+    if (c) costumeIds.add(`${KINDS[r.kind]}.${c}`); // ids repeat across kinds (gentleman, party), so count kind.id
   }
   for (const k of KINDS) for (const s of SLOTS) {
     assert.deepEqual([...seen[k][s]].sort(), WARDROBE[k][s].filter((id) => id !== 'none').sort(), `every ${k}.${s} item is reachable from a serial`);
   }
-  assert.equal(costumeIds.size, 9, 'all nine costumes occur');
+  assert.equal(costumeIds.size, KINDS.length * 3, 'all costumes (three per kind) occur');
 });
 
 test('localName is deterministic and draws from the lists', () => {
@@ -225,15 +278,13 @@ test('localName is deterministic and draws from the lists', () => {
   assert.deepEqual(localName({}, undefined), { name: '', tagline: '' });
 });
 
-test('tierOf returns a known tier: gold or holo is legendary, otherwise four points make it rare', () => {
+test('tierOf returns a known tier: four points make it rare, and without a serial never legendary', () => {
   fc.assert(fc.property(recipeArb, (r) => {
     const tier = tierOf(r);
     assert.ok(['common', 'rare', 'legendary'].includes(tier));
-    assert.equal(tier === 'legendary', r.finish >= FIRST_LEGENDARY);
-    if (r.finish < FIRST_LEGENDARY) {
-      const score = wornItems(r).length + (r.finish === 2 ? 1 : 0) + (eyeLevelOf(r.eye) === 2 ? 1 : 0);
-      assert.equal(tier, score >= 4 ? 'rare' : 'common', JSON.stringify(r));
-    }
+    assert.notEqual(tier, 'legendary', 'without a serial a recipe is never legendary (R25.3.4)');
+    const score = wornItems(r).length + ([2, 3, 4, 5].includes(r.finish) ? 1 : 0) + (eyeLevelOf(r.eye) === 2 ? 1 : 0);
+    assert.equal(tier, score >= 4 ? 'rare' : 'common', JSON.stringify(r));
   }));
   // a bare bot and a plain costume (three points) are common; a costume with a glow finish or the brightest eyes is rare
   assert.equal(tierOf(DEFAULT), 'common');
@@ -274,13 +325,15 @@ test('cycleField: hidden slots and retired fields change nothing', () => {
   }));
 });
 
-test('cycleField never changes the kind and never lands on a legendary finish', () => {
+test('cycleField never changes the kind and always lands on a pickable finish', () => {
   fc.assert(fc.property(recipeArb, fc.constantFrom(1, -1), (r, dir) => {
     assert.equal(cycleField(r, 'kind', dir).kind, r.kind);
     assert.ok(cycleField(r, 'finish', dir).finish < PICKABLE_FINISHES);
   }));
-  assert.deepEqual(cycleField({ ...DEFAULT, finish: 4 }, 'finish', 1).finish, 0);
-  assert.deepEqual(cycleField({ ...DEFAULT, finish: 3 }, 'finish', -1).finish, PICKABLE_FINISHES - 1);
+  // every finish is pickable and cycling visits all six, wrapping at both ends
+  assert.equal(cycleField({ ...DEFAULT, finish: 5 }, 'finish', 1).finish, 0);
+  assert.equal(cycleField({ ...DEFAULT, finish: 0 }, 'finish', -1).finish, PICKABLE_FINISHES - 1);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((f) => cycleField({ ...DEFAULT, finish: f }, 'finish', 1).finish), [1, 2, 3, 4, 5, 0]);
 });
 
 test('surprise: keeps kind and mood, never legendary, always changes something, deterministic for one rng', () => {
@@ -340,9 +393,10 @@ test('canonical and signCheck reject invalid input without throwing', async () =
   assert.equal(await signCheck('', 1, sanitize(null)), null);
 });
 
-test('canonical string is versioned bol3 and lists the fields in build-code order', () => {
-  assert.equal(canonical(42, DEFAULT), 'bol3|42|0|1|0|0|0|0|0|0|0');
-  assert.equal(canonical(7, { kind: 2, eye: 13, finish: 2, head: 1, face: 1, neck: 3, hand: 2, back: 0, mood: 4 }), 'bol3|7|2|13|2|1|1|3|2|0|4');
+test('canonical string is versioned bol4 and lists the fields in build-code order', () => {
+  assert.equal(canonical(42, DEFAULT), 'bol4|42|0|1|0|0|0|0|0|0|0');
+  assert.equal(canonical(7, { kind: 2, eye: 13, finish: 2, head: 1, face: 1, neck: 3, hand: 2, back: 0, mood: 4 }), 'bol4|7|2|13|2|1|1|3|2|0|4');
+  assert.equal(canonical(9, { kind: 6, eye: 0, finish: 1, head: 1, face: 2, neck: 3, hand: 3, back: 0, mood: 1 }), 'bol4|9|6|0|1|1|2|3|3|0|1', 'the zombie: the seventh kind');
 });
 
 test('sameCheck compares equal-length strings only', () => {
@@ -394,7 +448,7 @@ test('i18n: every lab option, finish, mood, category and dissect line has copy i
   EYE_LEVELS.forEach((_, i) => need.push(`eye.l.${i}`));
   FINISHES.forEach((_, i) => need.push(`fin.${i}`));
   MOODS.forEach((_, i) => need.push(`mood.${i}`));
-  need.push('fin.locked', 'eye.group.color', 'eye.group.level', 'dx.part.head', 'dx.part.body', 'dx.part.arms', 'dx.part.acc', 'dx.spec.item', 'dx.xray', 'dx.back', 'claim.kind',
+  need.push('eye.group.color', 'eye.group.level', 'dx.part.head', 'dx.part.body', 'dx.part.arms', 'dx.part.acc', 'dx.spec.item', 'dx.xray', 'dx.back', 'claim.kind',
     'step.1', 'step.2', 'step.3', 'pick.title', 'pick.go', 'pick.summon', 'tool.undo', 'tool.surprise', 'tool.sound.on', 'tool.sound.off', 'lab.hint.diy', 'lab.specimen', 'lab.leverHint');
   ['costume', 'head', 'face', 'neck', 'hand', 'back', 'eyes', 'finish', 'mood', 'dissect'].forEach((c) => need.push(`cat.${c}`));
   const missing = need.filter((k) => !STR.en[k] || !STR.zh[k]);
@@ -445,7 +499,7 @@ test('property 9: every costume applies cleanly, is recognised again, and uses o
     assert.deepEqual(wornItems(out).map((w) => `${w.slot}:${w.id}`).sort(), Object.entries(c.slots).map(([s, id]) => `${s}:${id}`).sort());
     assert.deepEqual(applyCostume(out, c.id), out, 'idempotent');
     assert.deepEqual(applyCostume(r, 'no_such_costume'), r, 'an unknown costume leaves the recipe alone');
-    const other = COSTUMES[KINDS[(r.kind + 1) % 3]][0].id;
+    const other = COSTUMES[KINDS[(r.kind + 1) % KINDS.length]][0].id;
     assert.deepEqual(applyCostume(r, other), r, 'a costume of another kind is ignored');
   }));
 });
@@ -931,4 +985,265 @@ test('pet trick: the picker returns one of the five and never the previous one; 
     assert.equal(q.mood, Math.min(100, p.mood + 8));
   }));
   assert.equal(companion.PET_LINES.trick, 6);
+});
+
+test('pet trick order: ghost first, then spark, spin, glow, startle and round again; skipping ghost leaves a four-trick cycle', () => {
+  const { TRICK_ORDER, TRICKS, nextTrick } = companion;
+  assert.deepEqual([...TRICK_ORDER], ['ghost', 'spark', 'spin', 'glow', 'startle']);
+  assert.deepEqual([...TRICK_ORDER].sort(), [...TRICKS].sort(), 'the same five tricks');
+  assert.equal(nextTrick(), 'ghost', 'the first press is always ghost');
+  assert.equal(nextTrick(''), 'ghost');
+  let last = '';
+  const run = [];
+  for (let i = 0; i < 10; i++) { last = nextTrick(last); run.push(last); }
+  assert.deepEqual(run, [...TRICK_ORDER, ...TRICK_ORDER], 'five presses show every trick, then it repeats');
+  assert.equal(nextTrick('startle'), 'ghost');
+  assert.equal(nextTrick('startle', ['ghost']), 'spark', 'with the user\u2019s Ghost Vision on, ghost is skipped');
+  assert.equal(nextTrick('', ['ghost']), 'spark', 'even for the first press');
+  fc.assert(fc.property(fc.oneof(fc.constantFrom('', ...TRICKS), fc.string()), fc.subarray([...TRICKS], { maxLength: 3 }), (lastName, skip) => {
+    const k = nextTrick(lastName, skip);
+    assert.ok(TRICKS.includes(k));
+    assert.ok(!skip.includes(k));
+    assert.notEqual(k, lastName);
+  }));
+  // a long run with ghost skipped never shows ghost and never repeats; with it allowed it never skips a trick
+  let p = '';
+  const seen = new Set();
+  for (let i = 0; i < 40; i++) { const k = nextTrick(p, ['ghost']); assert.notEqual(k, 'ghost'); assert.notEqual(k, p); seen.add(k); p = k; }
+  assert.equal(seen.size, 4);
+});
+
+// ---------- seven kinds (R22, design 22.11 properties 11 to 14) ----------
+const { kindOfWeekday, weekdayOfKind, tonightKind, wallSerials, WALL_PER_KIND, WALL_MIN_LEGENDARY } = bots;
+
+test('property 11: seven kinds in weekday order, their stage colours, field size, wardrobes and costumes (R22.1, R22.4, R22.6, R22.7)', () => {
+  assert.deepEqual(KINDS, ['pumpkin', 'ghost', 'bat', 'mummy', 'cat', 'skeleton', 'zombie']);
+  assert.deepEqual(STAGE, ['#E3D4F7', '#D3F0E4', '#FFDCC8', '#F5E6C4', '#DCE6FA', '#FADADF', '#DDF5C9']);
+  assert.equal(size('kind'), 7);
+  assert.deepEqual(WARDROBE.mummy, { head: ['none', 'pith_helmet', 'nightcap', 'top_hat'], face: ['none', 'monocle'], neck: ['none', 'neckerchief', 'scarf', 'bowtie'], hand: ['none', 'flashlight', 'candle', 'wand'], back: ['none', 'cape'] });
+  assert.deepEqual(WARDROBE.cat, { head: ['none', 'hat_witch', 'top_hat', 'bow'], face: ['none', 'monocle'], neck: ['none', 'bell_collar', 'bowtie'], hand: ['none', 'broom', 'cane', 'fish'], back: ['none', 'cape'] });
+  assert.deepEqual(WARDROBE.skeleton, { head: ['none', 'pirate_hat', 'halo', 'party_hat'], face: ['none', 'eyepatch', 'sunglasses'], neck: ['none', 'bowtie', 'flight_scarf', 'bell_collar'], hand: ['none', 'ice_cream', 'tomato_juice', 'balloon'], back: ['none', 'cape', 'angel_wings'] });
+  assert.deepEqual(WARDROBE.zombie, { head: ['none', 'chef_hat', 'party_hat', 'nightcap'], face: ['none', 'goggles', 'sunglasses'], neck: ['none', 'neckerchief', 'scarf', 'bowtie'], hand: ['none', 'spatula', 'flashlight', 'balloon'], back: ['none'] });
+  const costumes = (k) => COSTUMES[k].map((c) => `${c.id}:${SLOTS.filter((s) => c.slots[s]).map((s) => `${s}=${c.slots[s]}`).join(',')}`);
+  assert.deepEqual(costumes('mummy'), ['explorer:head=pith_helmet,neck=neckerchief,hand=flashlight', 'bedtime:head=nightcap,neck=scarf,hand=candle', 'magician:head=top_hat,hand=wand,back=cape']);
+  assert.deepEqual(costumes('cat'), ['witch:head=hat_witch,neck=bell_collar,hand=broom', 'gentleman:head=top_hat,face=monocle,hand=cane', 'snack:head=bow,neck=bowtie,hand=fish']);
+  assert.deepEqual(costumes('skeleton'), ['pirate:head=pirate_hat,face=eyepatch,back=cape', 'good_bones:head=halo,neck=bell_collar,back=angel_wings', 'beach:face=sunglasses,neck=flight_scarf,hand=ice_cream']);
+  assert.deepEqual(costumes('zombie'), ['chef:head=chef_hat,neck=neckerchief,hand=spatula', 'lab:face=goggles,neck=scarf,hand=flashlight', 'party:head=party_hat,face=sunglasses,hand=balloon']);
+  assert.deepEqual([...GLB_ITEMS], ['hat_witch'], 'the cat reuses the one GLB item');
+  KINDS.forEach((k, i) => {
+    const bare = { ...DEFAULT, kind: i };
+    assert.ok(isValidRecipe(bare));
+    assert.deepEqual(decode(encode(bare)), bare, `${k} bare round trip`);
+    for (const c of COSTUMES[k]) {
+      const r = applyCostume(bare, c.id);
+      assert.deepEqual(decode(encode(r)), r, `${k} ${c.id} round trip`);
+      assert.equal(costumeOf(r), c.id);
+      assert.equal(wornItems(r).length, 3, `${k} ${c.id} wears three items`);
+    }
+    for (const s of SLOTS) {
+      assert.ok(WARDROBE[k][s].length <= size(s), `${k}.${s} fits its field`);
+      WARDROBE[k][s].forEach((id, j) => assert.equal(itemIndex(i, s, id), j));
+    }
+  });
+  fc.assert(fc.property(recipeArb, (r) => { assert.deepEqual(decode(encode(r)), r); }), { numRuns: 500 }); // recipeArb draws all seven kinds
+});
+
+test('property 12: traits reaches every one of the seven kinds (the exact shares are checked in the rarity test)', () => {
+  const seen = new Set(), n = 3000;
+  for (let s = 0; s < n; s++) seen.add(traits(s).kind);
+  assert.equal(seen.size, KINDS.length, 'all seven kinds appear within 3000 serials');
+  assert.ok(traits(0).kind >= 0 && traits(0).kind < KINDS.length);
+});
+
+test('property 13: every kind has its copy in zh and en (names, tempers, name lists, dissect lines), and the picker lines carry {kind}', () => {
+  const NAMES = { mummy: ['木乃伊', 'Mummy'], cat: ['黑貓', 'Black Cat'], skeleton: ['骷髏', 'Skeleton'], zombie: ['殭屍', 'Zombie'] };
+  for (const [k, [zh, en]] of Object.entries(NAMES)) { assert.equal(STR.zh[`build.kind.${k}`], zh); assert.equal(STR.en[`build.kind.${k}`], en); }
+  for (const lang of ['zh', 'en']) {
+    for (const k of KINDS) {
+      for (const key of [`build.kind.${k}`, `land.sp.${k}`, `dx.spec.head.${k}`, `dx.spec.body.${k}`, `dx.spec.arms.${k}`]) {
+        assert.ok(typeof STR[lang][key] === 'string' && STR[lang][key].trim(), `${lang} ${key}`);
+      }
+      for (const part of ['pre', 'suf']) {
+        const list = STR[lang][`name.${part}.${k}`].split('|');
+        assert.equal(list.length, 6, `${lang} name.${part}.${k} has six entries`);
+        assert.ok(list.every((w) => w.trim()), `${lang} name.${part}.${k} has an empty entry`);
+      }
+    }
+    for (const key of ['pick.tonight', 'pick.loading', 'pick.err']) assert.ok(STR[lang][key], `${lang} ${key}`);
+    assert.ok(STR[lang]['pick.loading'].includes('{kind}') && STR[lang]['pick.err'].includes('{kind}'));
+    for (const key of Object.keys(STR[lang]).filter((k) => /^(build\.kind|land\.sp|land\.1|dx\.spec|name\.|pick\.|costume\.|item\.)/.test(k))) {
+      assert.ok(!/[!\uFF01]/.test(STR[lang][key]), `${lang} ${key} has an exclamation mark`);
+    }
+  }
+  assert.equal(STR.zh['pick.tonight'], '今晚');
+  assert.equal(STR.en['pick.tonight'], 'Tonight');
+  for (const lang of ['zh', 'en']) assert.ok(!/(三個|三隻|[Tt]hree whole)/.test(STR[lang]['pick.sub'] + STR[lang]['land.1.b']), `${lang}: the copy no longer says three`);
+});
+
+test('property 14: the weekday map is a bijection between 0..6 and KINDS, Monday is the pumpkin and Sunday the zombie (R22.1)', () => {
+  const days = [0, 1, 2, 3, 4, 5, 6];
+  assert.deepEqual(days.map(kindOfWeekday).sort(), [0, 1, 2, 3, 4, 5, 6], 'seven weekdays reach seven different kinds');
+  for (const d of days) assert.equal(weekdayOfKind(kindOfWeekday(d)), d);
+  KINDS.forEach((k, i) => { assert.equal(kindOfWeekday(weekdayOfKind(i)), i); assert.equal(weekdayOfKind(k), weekdayOfKind(i), 'by name or by index'); });
+  assert.equal(KINDS[kindOfWeekday(1)], 'pumpkin'); // Monday
+  assert.equal(KINDS[kindOfWeekday(2)], 'ghost');
+  assert.equal(KINDS[kindOfWeekday(3)], 'bat');
+  assert.equal(KINDS[kindOfWeekday(4)], 'mummy');
+  assert.equal(KINDS[kindOfWeekday(5)], 'cat');
+  assert.equal(KINDS[kindOfWeekday(6)], 'skeleton');
+  assert.equal(KINDS[kindOfWeekday(0)], 'zombie'); // Sunday
+  fc.assert(fc.property(fc.integer({ min: -1000, max: 1000 }), (d) => {
+    const k = kindOfWeekday(d);
+    assert.ok(k >= 0 && k < KINDS.length);
+    assert.equal(k, kindOfWeekday(d + 7), 'a week later is the same kind');
+  }));
+  assert.equal(kindOfWeekday(1.5), -1);
+  assert.equal(kindOfWeekday('x'), -1);
+  assert.equal(weekdayOfKind('nope'), -1);
+  assert.equal(weekdayOfKind(7), -1);
+  assert.equal(KINDS[tonightKind(new Date(2026, 11, 1))], 'ghost', '1 December 2026 is a Tuesday (local time)');
+  assert.equal(KINDS[tonightKind(new Date(2026, 11, 6))], 'zombie', 'a Sunday');
+  assert.equal(tonightKind(new Date(NaN)), DEFAULT.kind);
+  assert.equal(tonightKind('today'), DEFAULT.kind);
+});
+
+// ---------- the bot wall (R23, design 23.9 properties 15 to 18) ----------
+test('property 15: wallSerials returns 35 distinct valid serials, five per kind in KINDS order, none of them 0', () => {
+  const w = wallSerials();
+  assert.equal(WALL_PER_KIND, 5);
+  assert.equal(w.length, KINDS.length * WALL_PER_KIND);
+  assert.equal(new Set(w).size, w.length, 'distinct');
+  for (const s of w) assert.ok(Number.isInteger(s) && s >= 1 && s <= SERIAL_MAX, `serial ${s}`);
+  KINDS.forEach((k, i) => {
+    for (const s of w.slice(i * WALL_PER_KIND, (i + 1) * WALL_PER_KIND)) assert.equal(traits(s).kind, i, `serial ${s} belongs to ${k}`);
+  });
+});
+
+test('property 16: every column has a rare tile and the wall has at least three legendary tiles', () => {
+  const w = wallSerials();
+  assert.equal(WALL_MIN_LEGENDARY, 3);
+  KINDS.forEach((k, i) => {
+    const col = w.slice(i * WALL_PER_KIND, (i + 1) * WALL_PER_KIND);
+    assert.ok(col.some((s) => tierOf(traits(s), s) === 'rare'), `${k} column has a rare tile`);
+  });
+  assert.ok(w.filter((s) => tierOf(traits(s), s) === 'legendary').length >= WALL_MIN_LEGENDARY);
+});
+
+test('property 17: wallSerials is deterministic, each column ascends, and the caller cannot change the cached result', () => {
+  const a = wallSerials(), b = wallSerials();
+  assert.deepEqual(a, b);
+  KINDS.forEach((k, i) => {
+    const col = a.slice(i * WALL_PER_KIND, (i + 1) * WALL_PER_KIND);
+    assert.deepEqual(col, [...col].sort((x, y) => x - y), `${k} column ascends`);
+    assert.ok(new Set(col).size === col.length);
+  });
+  assert.ok(!a.includes(0), 'serial 0 is never on the wall');
+  const c = wallSerials();
+  c[0] = -1; c.length = 3;
+  assert.deepEqual(wallSerials(), a, 'a copy is returned');
+});
+
+// Tile and picker images are made by tools/wall/render.html (task 1j-15). The check starts once the folders exist.
+const wallDir = new URL('../public/img/wall/', import.meta.url), kindDir = new URL('../public/img/kind/', import.meta.url);
+test('property 17b: every wall serial has its tile image once public/img/wall exists', { skip: !existsSync(wallDir) && 'public/img/wall does not exist yet (task 1j-15)' }, () => {
+  const missing = wallSerials().filter((s) => !existsSync(new URL(`${s}.webp`, wallDir)));
+  assert.deepEqual(missing, [], 'the wall changed since the tiles were rendered: run tools/wall/render.html again');
+});
+test('property 17c: every kind has its picker image once public/img/kind exists', { skip: !existsSync(kindDir) && 'public/img/kind does not exist yet (task 1j-15)' }, () => {
+  assert.deepEqual(KINDS.filter((k) => !existsSync(new URL(`${k}.webp`, kindDir))), []);
+});
+
+test('property 18: wall.* copy exists in zh and en with the same keys, weekday names for both pickers and the wall, and no exclamation marks', () => {
+  const keys = (lang) => Object.keys(STR[lang]).filter((k) => k.startsWith('wall.')).sort();
+  assert.deepEqual(keys('zh'), keys('en'));
+  const need = ['wall.c', 'wall.t', 'wall.b', 'wall.tonight', 'wall.shuffle', 'wall.shuffle.aria', 'wall.open', 'wall.col', 'wall.mix', 'wall.bare'];
+  for (let i = 0; i < 7; i++) need.push(`wall.day.${i}`, `wall.dayl.${i}`);
+  assert.deepEqual(need.filter((k) => !keys('en').includes(k)), [], 'missing wall keys');
+  assert.equal(keys('en').length, need.length, 'no stray wall keys');
+  for (const lang of ['zh', 'en']) {
+    for (const k of keys(lang)) assert.ok(STR[lang][k].trim() && !/[!\uFF01]/.test(STR[lang][k]), `${lang} ${k}`);
+    for (const p of ['{name}', '{costume}', '{serial}', '{tier}']) assert.ok(STR[lang]['wall.open'].includes(p), `${lang} wall.open has ${p}`);
+    assert.ok(STR[lang]['wall.col'].includes('{day}') && STR[lang]['wall.col'].includes('{kind}'));
+    assert.ok(STR[lang]['wall.t'].includes('<br>'), `${lang} wall.t breaks the line`);
+  }
+  assert.equal(STR.en['wall.day.0'], 'Mon');
+  assert.equal(STR.en['wall.day.6'], 'Sun');
+  assert.equal(STR.en['wall.tonight'], STR.en['pick.tonight']);
+  assert.equal(STR.zh['wall.tonight'], STR.zh['pick.tonight']);
+});
+
+// ---------- owner review fixes (R24, design 24) ----------
+test('property 19: every kind has a cute name in zh and en (two characters / one or two syllables, unique, not a name-list word)', () => {
+  for (const lang of ['zh', 'en']) {
+    const seen = new Set();
+    const listed = new Set(Object.keys(STR[lang]).filter((k) => /^name\.(pre|suf)\./.test(k)).flatMap((k) => STR[lang][k].split('|')));
+    for (const k of KINDS) {
+      const nick = STR[lang][`kind.nick.${k}`];
+      assert.ok(typeof nick === 'string' && nick.trim(), `${lang} kind.nick.${k}`);
+      assert.ok(!seen.has(nick), `${lang} nickname ${nick} repeats`);
+      seen.add(nick);
+      assert.ok(!listed.has(nick), `${lang} nickname ${nick} is also a word in the name lists`);
+      assert.ok(!/[!\uFF01]/.test(nick));
+      if (lang === 'zh') assert.equal([...nick].length, 2, `zh nickname ${nick} is two characters`);
+      else assert.ok(/^[A-Z][a-z]{2,8}$/.test(nick), `en nickname ${nick} is one short word`);
+      assert.notEqual(nick, STR[lang][`build.kind.${k}`], `${k}: the nickname is not the kind name`);
+    }
+    assert.equal(seen.size, KINDS.length);
+  }
+  const keys = (lang) => Object.keys(STR[lang]).filter((k) => k.startsWith('kind.nick.')).sort();
+  assert.deepEqual(keys('zh'), keys('en'));
+  assert.equal(keys('en').length, KINDS.length, 'no stray nickname keys');
+});
+
+test('property 20: the landing, hero and wall copy has no exclamation marks, em-dashes or the banned machine-written turns (R24.2)', () => {
+  const BANNED = { zh: [/不僅/, /同一隻/, /讓它成為/, /不是[^，。]*而是/], en: [/(^|[.!?]\s)Same /, /\bnot just\b/i, /\bnot only\b/i] };
+  for (const lang of ['zh', 'en']) {
+    for (const k of Object.keys(STR[lang]).filter((k) => /^(land|hero|wall)\./.test(k))) {
+      const s = STR[lang][k];
+      assert.ok(!/[!\uFF01\u2014]/.test(s), `${lang} ${k} has an exclamation mark or an em-dash: ${s}`);
+      for (const re of BANNED[lang]) assert.ok(!re.test(s), `${lang} ${k} matches ${re}: ${s}`);
+    }
+  }
+  // the hero block is short enough to set calmly (R24.3): the lede fits in about three lines of 34 characters
+  assert.ok(STR.en['land.sub'].length <= 110, `en lede is ${STR.en['land.sub'].length} characters`);
+  assert.ok([...STR.zh['land.sub']].length <= 45, 'zh lede is short');
+  for (const lang of ['zh', 'en']) assert.ok(STR[lang]['land.h1'].split('<br>').length <= 3, `${lang} headline has at most three lines`);
+});
+
+// ---------- Halloween week, finishes, eyes, lab night (R25, design 25) ----------
+test('R25.3.7: the wall shows a mix of finishes in every column (jelly, and one of vinyl, glow or ghost)', () => {
+  const w = wallSerials();
+  KINDS.forEach((k, i) => {
+    const fin = w.slice(i * WALL_PER_KIND, (i + 1) * WALL_PER_KIND).map((s) => traits(s).finish);
+    assert.ok(fin.includes(0), `${k} column has a jelly tile (${fin})`);
+    assert.ok(fin.some((f) => f === 1 || f === 2 || f === 5), `${k} column has a vinyl, glow or ghost tile (${fin})`);
+  });
+  assert.ok(new Set(w.map((s) => traits(s).finish)).size >= 4, 'at least four different finishes on the wall');
+});
+
+test('R25.5: the sleepy emotion never shows two Zzz at once', () => {
+  for (const reduced of [false, true]) {
+    const emo = emotion.createEmotion();
+    emo.setEmotion('sleepy', 0);
+    const zzz = emotion.ICONS.indexOf('zzz');
+    let most = 0, seen = 0;
+    for (let i = 0; i < 400; i++) { // 20 s at 20 fps, longer than the 8 s hold
+      emo.tick(0.05, undefined, reduced);
+      const live = [...emo.fx.kind].filter((k) => k === zzz).length;
+      most = Math.max(most, live);
+      if (live) seen++;
+    }
+    assert.equal(most, 1, `reduced=${reduced}: at most one Zzz at a time`);
+    assert.ok(seen > 0, 'a Zzz does show');
+  }
+});
+
+test('R25.1: chapter 01 says Halloween all week, and the finish tab copy exists for all six finishes', () => {
+  assert.equal(STR.en['land.1.t'], 'Halloween,<br>all week long.');
+  assert.equal(STR.zh['land.1.t'], '萬聖節，<br>狂歡一整週。');
+  assert.ok(/different one of the seven/.test(STR.en['land.1.b']) && /每晚/.test(STR.zh['land.1.b']));
+  for (const lang of ['zh', 'en']) for (let f = 0; f < FINISHES.length; f++) assert.ok(STR[lang][`fin.${f}`], `${lang} fin.${f}`);
+  assert.equal(STR.zh['fin.5'], '幽靈');
+  assert.equal(STR.en['fin.5'], 'Ghost');
+  assert.equal(STR.en['fin.locked'], undefined, 'the summon-only lock copy is gone');
 });

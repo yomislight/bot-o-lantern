@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='14' y='3' width='4' height='7' fill='%238cff3a'/%3E%3Cellipse cx='16' cy='19' rx='14' ry='11' fill='%23ff7a1a'/%3E%3Cpath d='M9 15l4 0-2 4zM19 15l4 0-2 4zM10 23q6 4 12 0' fill='%23120a1c' stroke='%23120a1c' stroke-width='1.5'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css?v=36">
-<link rel="stylesheet" href="build.css?v=7">
+<link rel="stylesheet" href="build.css?v=11">
 <link rel="stylesheet" href="dissect.css?v=1">
 <script type="importmap">
 { "imports": {
@@ -21,16 +21,55 @@
 </script>
 </head>
 <body data-mode="build" class="lab" data-step="1">
-<!-- stage colour follows the character: three layers that crossfade in 400 ms, faint Halloween line-art on top -->
+<!-- Moonlit Halloween night (R25.4). Original art only, inline SVG and CSS. The seven .bd layers carry the kind's stage colour (moon halo and floor glow)
+     and crossfade as before; sky, stars, moon, hills, mist, lights and side props sit above them. Nothing here is animated by script. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <symbol id="mp" viewBox="0 0 60 56"><path d="M30 10C22 2 12 6 8 18C2 32 8 52 30 52C52 52 58 32 52 18C48 6 38 2 30 10Z" fill="#ff7a1a"/><path d="M30 10C26 20 26 40 30 52M30 10C20 18 16 38 22 50M30 10C40 18 44 38 38 50" stroke="#c9500a" stroke-width="2" fill="none"/><path d="M30 10L27 1L35 4Z" fill="#6a8a2a"/><path d="M17 26l7-5v9zM43 26l-7-5v9zM20 40q10 8 20 0l-3-4l-4 3l-3-3l-3 3l-4-3z" fill="#ffd36b"/></symbol>
+  <symbol id="candy" viewBox="0 0 60 30"><path d="M18 15L3 5V25Z" fill="#ffb3d6"/><path d="M42 15L57 5V25Z" fill="#ffb3d6"/><ellipse cx="30" cy="15" rx="13" ry="10" fill="#ff7eb6"/><path d="M24 7q5 8 0 16M33 6q5 9 0 18" stroke="#fff" stroke-width="2" fill="none" opacity=".7"/></symbol>
+  <symbol id="lolli" viewBox="0 0 36 56"><rect x="16" y="28" width="4" height="26" rx="2" fill="#e8dcc0"/><circle cx="18" cy="17" r="16" fill="#b07cff"/><path d="M18 17m0-11a11 11 0 1 1-11 11a7 7 0 1 1 7-7a3 3 0 1 1-3 3" stroke="#fff" stroke-width="3" fill="none" opacity=".85"/></symbol>
+</defs></svg>
 <div class="backdrop" id="backdrop" aria-hidden="true">
-  <i class="bd" data-k="0"></i><i class="bd" data-k="1"></i><i class="bd" data-k="2"></i>
-  <svg class="lineart" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M1010 110a58 58 0 1 0 64 86a46 46 0 0 1-64-86z"/>
-    <path d="M900 70v16M892 78h16M1120 260v12M1114 266h12M820 170v10M815 175h10M150 330v12M144 336h12"/>
-    <g transform="translate(70 560)"><path d="M0 70c0-44 36-70 84-70s84 26 84 70-36 62-84 62S0 114 0 70z"/><path d="M84 0c0-18 6-28 20-36"/><path d="M52 6c-20 22-20 100 0 122M116 6c20 22 20 100 0 122"/></g>
-    <g transform="translate(930 560)"><path d="M0 20C14 0 34 0 50 18C56 10 62 6 70 6C70 14 74 20 80 22C86 20 90 14 90 6C98 6 104 10 110 18C126 0 146 0 160 20C146 16 134 22 124 36C116 28 108 30 100 40C94 32 86 36 80 46C74 36 66 32 60 40C52 30 44 28 36 36C26 22 14 16 0 20Z"/></g>
-    <g transform="translate(260 110)"><path d="M0 70C0 30 22 0 50 0s50 30 50 70v60l-16-12-17 12-17-12-17 12-17-12L0 130z"/><circle cx="36" cy="60" r="6"/><circle cx="64" cy="60" r="6"/></g>
-    <path d="M0 0L220 220M0 0L120 260M0 0L260 120M0 0L40 280M0 0L280 40M60 0Q50 50 0 60M110 0Q100 100 0 110M170 0Q150 150 0 170"/>
+  <i class="sky"></i>
+  <i class="bd" data-k="0"></i><i class="bd" data-k="1"></i><i class="bd" data-k="2"></i><i class="bd" data-k="3"></i><i class="bd" data-k="4"></i><i class="bd" data-k="5"></i><i class="bd" data-k="6"></i>
+  <svg class="stars" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMin slice" fill="#fff5d6">
+    <circle cx="60" cy="40" r="1.4"/><circle cx="140" cy="110" r="1"/><circle cx="210" cy="30" r="1.6" class="tw"/><circle cx="290" cy="150" r="1"/><circle cx="360" cy="70" r="1.3"/>
+    <circle cx="430" cy="20" r="1"/><circle cx="500" cy="120" r="1.5" class="tw t2"/><circle cx="560" cy="50" r="1"/><circle cx="640" cy="160" r="1.2"/><circle cx="700" cy="26" r="1.4" class="tw"/>
+    <circle cx="770" cy="90" r="1"/><circle cx="840" cy="40" r="1.5"/><circle cx="910" cy="130" r="1.1" class="tw t2"/><circle cx="960" cy="60" r="1.3"/><circle cx="100" cy="200" r="1"/>
+    <circle cx="250" cy="230" r="1.2"/><circle cx="330" cy="260" r="1" class="tw"/><circle cx="470" cy="210" r="1.1"/><circle cx="600" cy="240" r="1"/><circle cx="730" cy="220" r="1.3" class="tw t2"/>
+    <circle cx="880" cy="250" r="1"/><circle cx="30" cy="290" r="1.1"/><circle cx="180" cy="320" r="1"/><circle cx="550" cy="300" r="1.2"/><circle cx="960" cy="300" r="1.4" class="tw"/>
+  </svg>
+  <i class="moon"><b></b><b></b></i>
+  <i class="ground"></i>
+  <svg class="hills" viewBox="0 0 1600 600" preserveAspectRatio="xMidYMax slice">
+    <path d="M0 330C200 280 360 290 520 320C700 355 860 280 1040 290C1240 305 1400 340 1600 305V600H0Z" fill="#241446"/>
+    <g class="town" fill="#160c2e">
+      <path d="M310 332l3-36 28-5 4 41zM303 298l26-28 27 22zM342 282v-16h8v18z"/><rect x="322" y="308" width="9" height="11" rx="1" fill="#ffc46b"/>
+      <path d="M842 318l-2-34 30-3 2 37zM834 282l24-26 28 24zM872 262v-14h8v16z"/><rect x="850" y="294" width="9" height="11" rx="1" fill="#ffc46b"/><rect x="863" y="298" width="6" height="8" rx="1" fill="#ffb347"/>
+      <path d="M1186 340l2-26 20-2 2 28zM1181 313l17-19 19 16z"/><rect x="1192" y="320" width="6" height="8" rx="1" fill="#ffc46b"/>
+      <path d="M1440 340V258M1440 285l-24-30M1440 272l28-34M1416 255l-9-16M1468 238l14-10M1440 300l18-18" stroke="#160c2e" stroke-width="5" fill="none" stroke-linecap="round"/>
+    </g>
+    <path d="M0 450C240 410 420 425 640 450C860 475 1040 420 1260 435C1420 445 1520 462 1600 440V600H0Z" fill="#150b2b"/>
+    <g class="bats" fill="#0e0820">
+      <path class="bat b1" transform="translate(640 150)" d="M0 0q-5-7-14-5q3 3 2 7q4-3 8 0q2-3 4-3q2 0 4 3q4-3 8 0q-1-4 2-7q-9-2-14 5z"/>
+      <path class="bat b2" transform="translate(724 112) scale(.8)" d="M0 0q-5-7-14-5q3 3 2 7q4-3 8 0q2-3 4-3q2 0 4 3q4-3 8 0q-1-4 2-7q-9-2-14 5z"/>
+      <path class="bat b3" transform="translate(1110 170) scale(.9)" d="M0 0q-5-7-14-5q3 3 2 7q4-3 8 0q2-3 4-3q2 0 4 3q4-3 8 0q-1-4 2-7q-9-2-14 5z"/>
+    </g>
+  </svg>
+  <i class="mist"></i><i class="mist m2"></i>
+  <svg class="lights" viewBox="0 0 1600 60" preserveAspectRatio="none">
+    <path d="M0 6Q200 44 400 10Q600 44 800 12Q1000 44 1200 10Q1400 44 1600 8" stroke="#2b1c4a" stroke-width="2" fill="none"/>
+    <g>
+      <circle cx="100" cy="26" r="5" fill="#ffb347"/><circle cx="200" cy="32" r="5" fill="#ff7a1a" class="tw"/><circle cx="300" cy="28" r="5" fill="#ffe08a"/>
+      <circle cx="500" cy="26" r="5" fill="#b79cff" class="tw t2"/><circle cx="600" cy="32" r="5" fill="#ffb347"/><circle cx="700" cy="28" r="5" fill="#ff7a1a"/>
+      <circle cx="900" cy="26" r="5" fill="#ffe08a" class="tw"/><circle cx="1000" cy="32" r="5" fill="#ffb347"/><circle cx="1100" cy="28" r="5" fill="#b79cff" class="tw t2"/>
+      <circle cx="1300" cy="26" r="5" fill="#ff7a1a"/><circle cx="1400" cy="32" r="5" fill="#ffe08a" class="tw"/><circle cx="1500" cy="28" r="5" fill="#ffb347"/>
+    </g>
+  </svg>
+  <svg class="decor decor-l" viewBox="0 0 240 90">
+    <use href="#mp" x="0" y="26" width="64" height="60"/><use href="#mp" x="68" y="48" width="38" height="36"/><use href="#candy" x="110" y="62" width="52" height="26"/><use href="#lolli" x="166" y="32" width="34" height="54"/><use href="#candy" x="198" y="68" width="38" height="19"/>
+  </svg>
+  <svg class="decor decor-r" viewBox="0 0 240 90">
+    <use href="#mp" x="0" y="32" width="56" height="52"/><use href="#lolli" x="58" y="36" width="32" height="50"/><use href="#candy" x="92" y="64" width="50" height="25"/><use href="#mp" x="146" y="52" width="40" height="38"/><use href="#candy" x="190" y="66" width="44" height="22"/>
   </svg>
 </div>
 <div class="night" id="night" aria-hidden="true"></div>
@@ -61,21 +100,59 @@
   <p class="pick-sub" data-i18n="pick.sub"></p>
   <div class="pick-grid" id="pickGrid">
     <button type="button" class="pick-card" data-kind="0" style="--stage:#E3D4F7;--stage-hi:#F1E9FB">
-      <span class="pc-img" aria-hidden="true"></span>
-      <span class="pc-meta"><span class="pc-no">01</span><b class="pc-name" data-i18n="build.kind.pumpkin"></b></span>
+      <span class="pc-img" aria-hidden="true"><img src="img/kind/pumpkin.webp" width="360" height="360" alt="" decoding="async"></span>
+      <span class="pc-meta"><span class="pc-no" data-i18n="wall.day.0"></span><b class="pc-name" data-i18n="build.kind.pumpkin"></b></span>
+      <span class="pc-nick" data-i18n="kind.nick.pumpkin"></span>
+      <span class="pc-tonight" hidden data-i18n="pick.tonight"></span>
       <span class="pc-line" data-i18n="land.sp.pumpkin"></span>
       <span class="pc-go"><span data-i18n="pick.go"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
     </button>
     <button type="button" class="pick-card" data-kind="1" style="--stage:#D3F0E4;--stage-hi:#E6F7EF">
-      <span class="pc-img" aria-hidden="true"></span>
-      <span class="pc-meta"><span class="pc-no">02</span><b class="pc-name" data-i18n="build.kind.ghost"></b></span>
+      <span class="pc-img" aria-hidden="true"><img src="img/kind/ghost.webp" width="360" height="360" alt="" decoding="async"></span>
+      <span class="pc-meta"><span class="pc-no" data-i18n="wall.day.1"></span><b class="pc-name" data-i18n="build.kind.ghost"></b></span>
+      <span class="pc-nick" data-i18n="kind.nick.ghost"></span>
+      <span class="pc-tonight" hidden data-i18n="pick.tonight"></span>
       <span class="pc-line" data-i18n="land.sp.ghost"></span>
       <span class="pc-go"><span data-i18n="pick.go"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
     </button>
     <button type="button" class="pick-card" data-kind="2" style="--stage:#FFDCC8;--stage-hi:#FFEBDD">
-      <span class="pc-img" aria-hidden="true"></span>
-      <span class="pc-meta"><span class="pc-no">03</span><b class="pc-name" data-i18n="build.kind.bat"></b></span>
+      <span class="pc-img" aria-hidden="true"><img src="img/kind/bat.webp" width="360" height="360" alt="" decoding="async"></span>
+      <span class="pc-meta"><span class="pc-no" data-i18n="wall.day.2"></span><b class="pc-name" data-i18n="build.kind.bat"></b></span>
+      <span class="pc-nick" data-i18n="kind.nick.bat"></span>
+      <span class="pc-tonight" hidden data-i18n="pick.tonight"></span>
       <span class="pc-line" data-i18n="land.sp.bat"></span>
+      <span class="pc-go"><span data-i18n="pick.go"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+    </button>
+    <button type="button" class="pick-card" data-kind="3" style="--stage:#F5E6C4;--stage-hi:#FAF2E1">
+      <span class="pc-img" aria-hidden="true"><img src="img/kind/mummy.webp" width="360" height="360" alt="" decoding="async"></span>
+      <span class="pc-meta"><span class="pc-no" data-i18n="wall.day.3"></span><b class="pc-name" data-i18n="build.kind.mummy"></b></span>
+      <span class="pc-nick" data-i18n="kind.nick.mummy"></span>
+      <span class="pc-tonight" hidden data-i18n="pick.tonight"></span>
+      <span class="pc-line" data-i18n="land.sp.mummy"></span>
+      <span class="pc-go"><span data-i18n="pick.go"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+    </button>
+    <button type="button" class="pick-card" data-kind="4" style="--stage:#DCE6FA;--stage-hi:#EDF2FC">
+      <span class="pc-img" aria-hidden="true"><img src="img/kind/cat.webp" width="360" height="360" alt="" decoding="async"></span>
+      <span class="pc-meta"><span class="pc-no" data-i18n="wall.day.4"></span><b class="pc-name" data-i18n="build.kind.cat"></b></span>
+      <span class="pc-nick" data-i18n="kind.nick.cat"></span>
+      <span class="pc-tonight" hidden data-i18n="pick.tonight"></span>
+      <span class="pc-line" data-i18n="land.sp.cat"></span>
+      <span class="pc-go"><span data-i18n="pick.go"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+    </button>
+    <button type="button" class="pick-card" data-kind="5" style="--stage:#FADADF;--stage-hi:#FDECEF">
+      <span class="pc-img" aria-hidden="true"><img src="img/kind/skeleton.webp" width="360" height="360" alt="" decoding="async"></span>
+      <span class="pc-meta"><span class="pc-no" data-i18n="wall.day.5"></span><b class="pc-name" data-i18n="build.kind.skeleton"></b></span>
+      <span class="pc-nick" data-i18n="kind.nick.skeleton"></span>
+      <span class="pc-tonight" hidden data-i18n="pick.tonight"></span>
+      <span class="pc-line" data-i18n="land.sp.skeleton"></span>
+      <span class="pc-go"><span data-i18n="pick.go"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+    </button>
+    <button type="button" class="pick-card" data-kind="6" style="--stage:#DDF5C9;--stage-hi:#EEFAE4">
+      <span class="pc-img" aria-hidden="true"><img src="img/kind/zombie.webp" width="360" height="360" alt="" decoding="async"></span>
+      <span class="pc-meta"><span class="pc-no" data-i18n="wall.day.6"></span><b class="pc-name" data-i18n="build.kind.zombie"></b></span>
+      <span class="pc-nick" data-i18n="kind.nick.zombie"></span>
+      <span class="pc-tonight" hidden data-i18n="pick.tonight"></span>
+      <span class="pc-line" data-i18n="land.sp.zombie"></span>
       <span class="pc-go"><span data-i18n="pick.go"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
     </button>
   </div>
@@ -130,6 +207,7 @@
 </section>
 
 <p class="sr" id="live" role="status" aria-live="polite"></p>
+<div class="kind-load" id="kindLoad" hidden aria-hidden="true"><span id="kindLoadTxt"></span><i></i></div>
 <!-- speech bubble: click the bot. Always in the DOM (a live region must exist before its text changes); text is set with textContent -->
 <div class="bubble" id="bubble" role="status" aria-live="polite" aria-atomic="true"><span id="bubbleText"></span></div>
 
@@ -147,6 +225,6 @@
   <div class="lab-panels" id="panels"></div>
 </div>
 
-<script type="module" src="build.js?v=17"></script>
+<script type="module" src="build.js?v=26"></script>
 </body>
 </html>

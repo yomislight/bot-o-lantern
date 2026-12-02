@@ -1,12 +1,12 @@
 // Desktop pet support for companion.html?desk=1 (the macOS app, desktop/mac). companion.js loads this file with a dynamic import
 // only in that mode, so the normal companion never fetches or runs it. Design: bot-workshop design section 21.
-//   toolbar under the bot (Feed, Pet, mood face, More) and its menu, the pet's fullness and mood, window drag, hit rectangles for
+//   toolbar under the bot (Treat, Pet, Trick, More) and its menu (bars, pomodoro, Ghost Vision, size...), the pet's fullness and mood, window drag, hit rectangles for
 //   native click-through, window.bolDesk for the native side, and ?mock=1 to try all of it in a normal browser (messages go to the console).
-import { t } from './i18n.js?v=18';
+import { t } from './i18n.js?v=21';
 import {
   exceedsDrag, normRects, sameRects, deskSize, isNight, NIGHT_GLOW,
-  PET_LINES, NEED_GAP, decayPet, feedPet, canFeed, patPet, trickPet, pickTrick, moodFace, needDue, pickOf, sanitizePet, createStroke,
-} from './companion-core.js?v=4';
+  PET_LINES, NEED_GAP, decayPet, feedPet, canFeed, patPet, trickPet, nextTrick, moodFace, needDue, pickOf, sanitizePet, createStroke,
+} from './companion-core.js?v=5';
 
 const SVG = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${d}</svg>`;
 const ICON = {
@@ -22,6 +22,7 @@ const FEED_COOLDOWN = 2000; // ms
 const MOUTH = 0.16; // the mouth is this fraction of the bot box height below the top of the head (tune on a screen)
 const FLIGHT_MS = 520;
 const PET_KEY = 'bol-pet'; // localStorage, outside the Mac app
+const GHOST_KEY = 'bol-ghost'; // localStorage: '1' while Ghost Vision is on, outside the Mac app
 
 // Static markup only (no untrusted text). Labels come from i18n through data-i18n* attributes, see localize().
 const BAR_HTML = `
@@ -35,6 +36,7 @@ const MENU_HTML = `
 <div class="dk-meters">${METER('dkFull', 'desk.fullness')}${METER('dkMood', 'desk.mood', ' <span class="dk-mface" id="dkFace" aria-hidden="true"></span>')}</div>
 <hr class="dk-sep">
 <button type="button" class="dk-item" role="menuitem" id="dkPomoItem"><span class="dk-tick" aria-hidden="true"></span><span id="dkPomoText"></span></button>
+<button type="button" class="dk-item" role="menuitemcheckbox" aria-checked="false" id="dkGhost"><span class="dk-tick" aria-hidden="true"></span><span data-i18n="dx.xray"></span></button>
 <div class="dk-nat" data-native>
 <hr class="dk-sep">
 <div class="dk-seg" role="group" data-i18n-aria="desk.size">${['s', 'm', 'l'].map((s) => `<button type="button" class="dk-item dk-sz" role="menuitemradio" aria-checked="false" data-size="${s}"><span data-i18n="desk.size.${s}"></span></button>`).join('')}</div>
@@ -134,9 +136,24 @@ export function initDesk(ctx) {
   };
   let base = real ? sanitizePet(null, Date.now()) : loadLocal(); // in the app the real state arrives with set({pet})
   let petSeeded = !real;
+  // Ghost Vision (R25.11): the user's choice. In the app it is saved with the pet (a `ghost` field), in a browser in localStorage.
+  const loadGhost = () => { try { return localStorage.getItem(GHOST_KEY) === '1'; } catch { return false; } };
+  let ghostOn = real ? false : loadGhost(); // in the app the saved value arrives with set({pet})
   function savePet() {
-    post({ type: 'pet', fullness: base.fullness, mood: base.mood, at: base.at });
+    post({ type: 'pet', fullness: base.fullness, mood: base.mood, at: base.at, ghost: ghostOn });
     if (!real) { try { localStorage.setItem(PET_KEY, JSON.stringify(base)); } catch { /* private mode: it just will not persist */ } }
+  }
+  // on: Ghost Vision on or off. The workshop eases xr toward its goal (instantly under reduced motion), so there is no pop.
+  // save: false when the value is being restored from storage or the native side, which already has it.
+  function setGhost(on, save) {
+    ghostOn = !!on;
+    ws.setXray(ghostOn ? 1 : 0);
+    $m('#dkGhost').setAttribute('aria-checked', String(ghostOn));
+    if (!save) return;
+    if (real && !petSeeded) return; // the saved state has not arrived yet; saving now would overwrite it with the defaults
+    dlog(`ghost vision ${ghostOn ? 'on' : 'off'}`);
+    if (!real) { try { if (ghostOn) localStorage.setItem(GHOST_KEY, '1'); else localStorage.removeItem(GHOST_KEY); } catch { /* private mode */ } }
+    savePet(); // in the app this carries the choice to user defaults (the base state is exact, so saving it changes nothing)
   }
   let paintKey = '';
   function paintPet(force) {
@@ -204,21 +221,22 @@ export function initDesk(ctx) {
     line('pat');
   }
 
-  // tricks (R21.29): one random effect per press, built only from what the workshop already has (no new program, no allocation)
+  // tricks (R21.29, R25.15): each press plays the next trick of a fixed cycle (ghost first, then spark, spin, glow, startle) and always
+  // a magic sparkle burst; all built from what the workshop already has (no new program, no allocation)
   const trickTimers = [];
   let lastTrick = '', lastTrickAt = -1e9;
   const nightGlow = () => (isNight(new Date().getHours()) ? NIGHT_GLOW : 1);
-  function trickReset() { // whatever the last trick left on goes off before the next starts
+  function trickReset() { // whatever the last trick left on goes off before the next starts; the user's Ghost Vision stays as it is
     trickTimers.forEach(clearTimeout);
     trickTimers.length = 0;
-    ws.setXray(0);
+    ws.setXray(ghostOn ? 1 : 0);
     ws.setGlowBoost(nightGlow());
   }
   function trick() {
     const perf = performance.now();
     if (perf - lastTrickAt < 1500) return;
     lastTrickAt = perf;
-    const name = pickTrick(Math.random, lastTrick);
+    const name = nextTrick(lastTrick, ghostOn ? ['ghost'] : []); // with the user's Ghost Vision on, the ghost trick is skipped
     lastTrick = name;
     dlog(`action trick ${name}`);
     const now = Date.now();
@@ -227,12 +245,16 @@ export function initDesk(ctx) {
     trickReset();
     const later = (fn, ms) => trickTimers.push(setTimeout(fn, ms));
     const glow = (k, ms) => { ws.setGlowBoost(k); later(() => ws.setGlowBoost(nightGlow()), ms); };
-    if (rmq.matches) glow(1.6, 1500); // reduced motion: no spin or flash, only a small glow and the line
-    else if (name === 'spin') ws.emote('celebrate');
-    else if (name === 'spark') ws.pulse();
-    else if (name === 'ghost') { ws.setXray(1); later(() => ws.setXray(0), 1200); }
-    else if (name === 'startle') ws.emote('startled');
-    else glow(2.5, 1500);
+    if (rmq.matches) glow(1.6, 1500); // reduced motion: no burst, spin or flash, only a small glow and the line
+    else {
+      if (name === 'spark') ws.pulse(); // also the hop and the seam ring; before sparkle(), which sets the longer flash
+      ws.sparkle(); // the star glints and the light flash, whatever the trick
+      if (name === 'spin') ws.emote('celebrate');
+      else if (name === 'ghost') { ws.setXray(1); later(() => ws.setXray(ghostOn ? 1 : 0), 1600); }
+      else if (name === 'startle') ws.emote('startled');
+      else if (name === 'glow') glow(2.5, 1500);
+      // 'spark' was done above
+    }
     line('trick');
   }
 
@@ -341,6 +363,7 @@ export function initDesk(ctx) {
   function paintMenu() {
     for (const b of menu.querySelectorAll('[data-size]')) b.setAttribute('aria-checked', String(b.dataset.size === state.size));
     $m('#dkLogin').setAttribute('aria-checked', String(state.login));
+    $m('#dkGhost').setAttribute('aria-checked', String(ghostOn));
   }
   function openMenu(viaKeyboard) {
     if (menuOpen) return;
@@ -369,6 +392,7 @@ export function initDesk(ctx) {
   press(btnTrick, () => { trick(); showBar(); });
   press(btnMore, (e, kbd) => { dlog('action more'); if (menuOpen) closeMenu(); else openMenu(kbd); });
   press(pomoItem, () => { dlog('action pomodoro'); pomodoro(undefined); closeMenu(); });
+  press($m('#dkGhost'), () => { dlog('action ghost'); setGhost(!ghostOn, true); closeMenu(); });
   for (const b of menu.querySelectorAll('[data-size]')) {
     press(b, () => { dlog(`action size ${b.dataset.size}`); post({ type: 'size', size: b.dataset.size }); mockSet({ size: b.dataset.size }); closeMenu(); });
   }
@@ -435,7 +459,9 @@ export function initDesk(ctx) {
       if (o.pet && typeof o.pet === 'object') { // the saved pet; the first one wins over the default, later ones only if not older
         const p = sanitizePet(o.pet, Date.now());
         if (!petSeeded || p.at >= base.at) { base = p; petSeeded = true; paintPet(true); }
+        if ('ghost' in o.pet) setGhost(!!o.pet.ghost, false); // restore the saved Ghost Vision choice
       }
+      if ('ghost' in o) setGhost(!!o.ghost, true); // the status bar menu asks: apply and save
       paintMenu();
       scheduleHits();
     },
@@ -461,6 +487,7 @@ export function initDesk(ctx) {
   document.body.dataset.size = state.size;
   localize();
   paintMenu();
+  if (ghostOn) ws.setXray(1); // a saved Ghost Vision choice (browser); in the app it arrives with set({pet})
   setInterval(petTick, 5000);
   setTimeout(scheduleHits, 300); setTimeout(scheduleHits, 1200); // after the camera has settled
   setInterval(scheduleHits, 1000); // safety net: repeats are dropped, so it costs one rectangle read a second

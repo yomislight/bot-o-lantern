@@ -1,12 +1,12 @@
 // Bot-o-Lantern lab UI. Step 1: pick a character. Step 2: DIY inside it. Step 3: lever, wake, claim.
 // Scene logic lives in workshop.js. Option changes here only write uniforms and swap material references there.
-import { t, applyLang, getLang } from './i18n.js?v=18';
-import { createWorkshop } from './workshop.js?v=20';
-import { MOOD_EMOTION } from './emotion.js?v=2';
+import { t, applyLang, getLang } from './i18n.js?v=21';
+import { createWorkshop } from './workshop.js?v=29';
+import { MOOD_EMOTION } from './emotion.js?v=3';
 import { contextFor, pickIndex, speechKey, LINES } from './speech.js?v=1';
-import { companionUrl, COMPANION_W, COMPANION_H, POPUP_FEATURES, deskLink, isMacPlatform } from './companion-core.js?v=4';
-import { KINDS, STAGE, SLOTS, WARDROBE, COSTUMES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye, applyCostume, costumeOf, visibleSlots, itemId, wornItems } from './bots.js?v=5';
-import { savePng, copyText, drawCover, drawChatAvatar, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=4';
+import { companionUrl, COMPANION_W, COMPANION_H, POPUP_FEATURES, deskLink, isMacPlatform } from './companion-core.js?v=5';
+import { KINDS, FINISHES, STAGE, SLOTS, WARDROBE, COSTUMES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye, applyCostume, costumeOf, visibleSlots, itemId, wornItems, tonightKind } from './bots.js?v=8';
+import { savePng, copyText, drawCover, drawChatAvatar, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=7';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -19,13 +19,15 @@ const announce = (msg) => { live.textContent = ''; setTimeout(() => { live.textC
 // Each has its own colour (active underline, selected border, dot). Keys 1-9 and 0 pick the visible tabs in order.
 const SLOT_COLOR = { head: '#3FBF6E', face: '#2FA7D9', neck: '#E0508F', hand: '#C98A1A', back: '#6F5BD6' };
 const slotLabelKey = (slot, kind) => (slot === 'head' && kind === 'pumpkin' ? 'slot.head.pumpkin' : 'cat.' + slot); // pumpkin: "Hat charm"
+// The finish tab comes first and is the one open at first (R25.3.1); the other tabs keep their order.
+const FIRST_TAB = 'finish';
 function tabsFor(kindIdx) {
   const kind = KINDS[kindIdx];
   return [
+    { id: 'finish', color: '#7B4FE0', label: 'cat.finish' },
     { id: 'costume', color: '#FF7EB6', label: 'cat.costume' },
     ...visibleSlots(kindIdx).map((s) => ({ id: s, color: SLOT_COLOR[s], label: slotLabelKey(s, kind), slot: s })),
     { id: 'eyes', color: '#F2C230', label: 'cat.eyes' },
-    { id: 'finish', color: '#7B4FE0', label: 'cat.finish' },
     { id: 'mood', color: '#FF7A1A', label: 'cat.mood' },
     { id: 'dissect', color: '#1E1630', label: 'cat.dissect' },
   ];
@@ -44,7 +46,7 @@ let ws = null, step = SHARE ? 3 : 1, serial = SHARE ? initial.serial : null, fix
 // A GLB item whose file failed to load is hidden (workshop.js itemReady). Everything else is always ready.
 const ready = (id) => id === 'none' || !ws || typeof ws.itemReady !== 'function' || ws.itemReady(id);
 const outfitReady = (r) => wornItems(r).every((w) => ready(w.id));
-let powering = false, claimed = null, activeCat = 'costume', dissected = false, ghost = false, soundOn = false;
+let powering = false, claimed = null, activeCat = FIRST_TAB, dissected = false, ghost = false, soundOn = false;
 const history = []; // recipes before each change, newest last (Undo)
 
 // ---------- sound: off by default, three tiny WebAudio blips ----------
@@ -119,7 +121,6 @@ function chip(o) {
   } else {
     const s = document.createElement('span'); s.textContent = name; b.append(s);
   }
-  if (o.locked) { b.disabled = true; const n = document.createElement('small'); n.textContent = t('fin.locked'); b.append(n); }
   return b;
 }
 function group(titleKey, chips) {
@@ -144,9 +145,8 @@ function fillPanel(cat, panel) {
     panel.append(group('eye.group.color', EYE_COLORS.map((c, i) => chip({ field: 'eyeC', v: i, label: 'eye.c.' + i, sw: c }))));
     panel.append(group('eye.group.level', [0, 1, 2].map((i) => chip({ field: 'eyeL', v: i, label: 'eye.l.' + i }))));
   } else if (cat === 'finish') {
-    const items = [0, 1, 2].map((i) => chip({ field: 'finish', v: i, label: 'fin.' + i }));
-    [3, 4].forEach((i) => items.push(chip({ field: 'finish', v: i, label: 'fin.' + i, locked: true })));
-    panel.append(group(null, items));
+    // every finish is pickable (R25.3.4); the "legendary" tier still comes only from a summon, never from this row
+    panel.append(group(null, FINISHES.map((_, i) => chip({ field: 'finish', v: i, label: 'fin.' + i }))));
   } else if (cat === 'mood') {
     panel.append(group(null, [0, 1, 2, 3, 4].map((i) => chip({ field: 'mood', v: i, label: 'mood.' + i }))));
     panel.append(group('emo.try', ['sad', 'celebrate'].map((n) => chip({ emo: n, label: 'emo.' + n }))));
@@ -162,7 +162,7 @@ function renderDock() {
   const tabs = $('#tabs'), panels = $('#panels');
   tabs.replaceChildren(); panels.replaceChildren();
   const list = tabsFor(recipe.kind);
-  if (!list.some((c) => c.id === activeCat)) activeCat = 'costume';
+  if (!list.some((c) => c.id === activeCat)) activeCat = FIRST_TAB;
   list.forEach((c, i) => {
     const tab = document.createElement('button');
     tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.id = 'tab-' + c.id; tab.dataset.cat = c.id;
@@ -278,7 +278,7 @@ function arrow(dir) {
 
 // ---------- status ----------
 function updateSpec() {
-  const tier = tierOf(recipe);
+  const tier = tierOf(recipe, serial); // legendary only when this is a summon (R25.3.4)
   specEl.textContent = `${t('lab.specimen')} #${serial === null ? '----' : pad4(serial)} · ${t('claim.tier.' + tier)}`;
   specEl.dataset.tier = tier;
   hintEl.textContent = powering ? t('lab.powering') : t('lab.hint.diy');
@@ -319,28 +319,80 @@ function setDissect(on, quiet) {
 
 // ---------- step 1 and 3 actions ----------
 function toStep1() {
+  pickSeq++; // a kind that is still loading for an earlier choice must not move us on
   setDissect(false, true);
   setBackdrop(-1);
   go(1);
   pickEl.querySelector('.pick-card')?.focus({ preventScroll: true });
 }
-function chooseKind(k) {
+// R22.10: kinds other than the first are fetched on demand. whenKind(k) resolves true when kind k is built and compiled. While
+// the visitor waits for it, the slim bar (#kindLoad) shows its progress and the stage keeps what it had (workshop.js never
+// blanks it). pickSeq makes a later choice cancel an earlier one that is still loading.
+let waiting = -1, pickSeq = 0;
+const kindName = (k) => t('build.kind.' + KINDS[k]);
+function hideKindLoad() { $('#kindLoad').hidden = true; }
+function showKindLoad(k) {
+  const bar = $('#kindLoad');
+  $('#kindLoadTxt').textContent = t('pick.loading').replace('{kind}', kindName(k));
+  bar.style.setProperty('--p', String(ws ? ws.kindProgress(k) : 0));
+  bar.hidden = false;
+}
+async function whenKind(k) {
+  if (!ws) return false;
+  if (ws.kindState(k) === 'ready') return true;
+  waiting = k;
+  showKindLoad(k);
+  announce(t('pick.loading').replace('{kind}', kindName(k)));
+  const ok = await ws.ensureKind(k);
+  if (waiting === k) { waiting = -1; hideKindLoad(); }
+  if (!ok) announce(t('pick.err').replace('{kind}', kindName(k)));
+  return ok;
+}
+// Hover or focus on a card starts its load early (no bar: nobody is waiting yet). Skipped when the browser asks to save data.
+const prefetched = new Set();
+function prefetchKind(k) {
+  if (!ws || prefetched.has(k) || navigator.connection?.saveData) return;
+  prefetched.add(k);
+  ws.ensureKind(k);
+}
+// The pre-rendered card images may be missing (they are made by tools/wall/render.html): a card then shows only its stage colour.
+function wirePickCards() {
+  const tonight = tonightKind();
+  $$('.pick-card').forEach((c) => {
+    const on = Number(c.dataset.kind) === tonight;
+    c.classList.toggle('is-tonight', on);
+    const badge = c.querySelector('.pc-tonight');
+    if (badge) badge.hidden = !on;
+  });
+  $$('.pc-img img').forEach((img) => {
+    const hide = () => { img.hidden = true; };
+    img.addEventListener('error', hide);
+    if (img.complete && img.naturalWidth === 0) hide();
+  });
+}
+
+async function chooseKind(k) {
   if (!ws) return;
+  const seq = ++pickSeq;
+  if (!(await whenKind(k)) || seq !== pickSeq) return;
   history.length = 0;
   serial = null; fixedSerial = null;
   recipe = { ...DEFAULT, kind: k };
-  activeCat = 'costume';
+  activeCat = FIRST_TAB;
   setBackdrop(k);
   go(2);
   ws.setRecipe(recipe, { animate: true });
   renderDock(); updateSpec();
   announce(t('build.kind.' + KINDS[k]));
 }
-function summon() {
+async function summon() {
   if (!ws) return;
+  const seq = ++pickSeq;
   const n = 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9999);
+  const next = traits(n);
+  if (!(await whenKind(next.kind)) || seq !== pickSeq) return;
   fixedSerial = n; serial = n; history.length = 0;
-  recipe = traits(n);
+  recipe = next;
   setBackdrop(recipe.kind);
   go(3);
   ws.setRecipe(recipe, { animate: false });
@@ -377,11 +429,11 @@ function nightOut() {
 
 // ---------- claim screen ----------
 const splitList = (k) => t(k).split('|');
-function botInfo(rec) {
+function botInfo(rec, ser = claimed ? claimed.serial : serial) {
   const r = sanitize(rec);
   const kind = KINDS[r.kind];
   const { name, tagline } = localName(r, { pre: splitList('name.pre.' + kind), suf: splitList('name.suf.' + kind), tag: splitList('name.tag'), sep: getLang() === 'en' ? ' ' : '' });
-  const tier = tierOf(r);
+  const tier = tierOf(r, ser);
   const outfit = costumeOf(r);
   const slotName = (s) => t(s === 'head' && kind === 'pumpkin' ? 'slot.head.pumpkin' : 'slot.' + s);
   const eyes = t('eye.c.' + eyeColorOf(r.eye)) + ', ' + t('eye.l.' + eyeLevelOf(r.eye));
@@ -628,7 +680,7 @@ document.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   const k = e.key;
   if (step === 1) {
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && k >= '1' && k <= '3') { e.preventDefault(); chooseKind(Number(k) - 1); }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && k >= '1' && k <= String(KINDS.length)) { e.preventDefault(); chooseKind(Number(k) - 1); }
     return;
   }
   if (step !== 2 || claimed) return;
@@ -642,24 +694,21 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); arrow(k === 'ArrowRight' ? 1 : -1); }
   else if (k === 'r' || k === 'R') { e.preventDefault(); surpriseMe(); }
   else if (k === 'z' || k === 'Z') { e.preventDefault(); undo(); }
-  else if (k === 'Escape' && activeCat === 'dissect') showTab('costume', false);
+  else if (k === 'Escape' && activeCat === 'dissect') showTab(FIRST_TAB, false);
   else if ((k === ' ' || k === 'Spacebar') && tag !== 'BUTTON' && tag !== 'A') { e.preventDefault(); pull(); } // on a focused button, Space keeps its normal meaning
 });
 
 // ---------- boot ----------
-function buildThumbs() {
-  const cvs = ws.thumbnails(360);
-  $$('.pick-card .pc-img').forEach((host, i) => { cvs[i].setAttribute('aria-hidden', 'true'); host.replaceChildren(cvs[i]); });
-}
-
+// The character picker shows pre-rendered images (public/img/kind/<kind>.webp, made by tools/wall/render.html), so no kind is
+// rendered here. Only the kind of the opening recipe loads at start; every other kind loads when it is chosen (whenKind).
 async function boot() {
   const t0 = performance.now();
   applyLang();
+  wirePickCards();
   renderDock();
   syncUI();
   try {
-    // all three characters load and compile behind the intro; nothing is created or compiled after this
-    ws = await createWorkshop($('#stage'), { theme: 'lab', onProgress: (p) => loader.style.setProperty('--p', p) });
+    ws = await createWorkshop($('#stage'), { theme: 'lab', kinds: [recipe.kind], onProgress: (p) => loader.style.setProperty('--p', p) });
   } catch (err) {
     console.error(err);
     loader.querySelector('.label').textContent = t('lab.err');
@@ -683,6 +732,7 @@ async function boot() {
     enterClaim(serial, recipe);
   });
   ws.events.addEventListener('stitch', () => sfx.stitch());
+  ws.events.addEventListener('kindprogress', (e) => { if (e.detail.kind === waiting) $('#kindLoad').style.setProperty('--p', String(e.detail.p)); });
   ws.events.addEventListener('hop', () => sfx.click());
   ws.events.addEventListener('strike', () => {
     sfx.zap();
@@ -700,7 +750,7 @@ async function boot() {
     const b = e.target.closest('.chip');
     if (!b || b.disabled) return;
     if (b.id === 'dxRay') { sfx.click(); setGhost(!ghost); return; }
-    if (b.id === 'dxBack') { sfx.click(); showTab('costume', false); return; }
+    if (b.id === 'dxBack') { sfx.click(); showTab(FIRST_TAB, false); return; }
     if (b.dataset.emo) { sfx.click(); ws.emote(b.dataset.emo); if (e.detail > 0) b.blur(); return; }
     if (!b.dataset.field) return;
     sfx.click();
@@ -720,6 +770,10 @@ async function boot() {
     if (e.detail > 0) e.currentTarget.blur();
   });
   $('#pickGrid').addEventListener('click', (e) => { const c = e.target.closest('.pick-card'); if (c) chooseKind(Number(c.dataset.kind)); });
+  let hoverT = 0; // a short pause on a card (or keyboard focus) starts that kind's load early
+  $('#pickGrid').addEventListener('pointerover', (e) => { const c = e.target.closest('.pick-card'); clearTimeout(hoverT); if (c) hoverT = setTimeout(() => prefetchKind(Number(c.dataset.kind)), 200); });
+  $('#pickGrid').addEventListener('pointerout', () => clearTimeout(hoverT));
+  $('#pickGrid').addEventListener('focusin', (e) => { const c = e.target.closest('.pick-card'); if (c) prefetchKind(Number(c.dataset.kind)); });
   $('#summon').addEventListener('click', summon);
   $('#steps').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b && Number(b.dataset.step) === 1 && step === 2) toStep1(); });
   $('.claim-actions').addEventListener('click', (e) => {
@@ -736,14 +790,17 @@ async function boot() {
   if (SHARE) {
     $('#editBtn').hidden = true; $('#makeBtn').hidden = false;
     setBackdrop(recipe.kind);
-  } else buildThumbs();
+  }
+  const kindOk = ws.kindState(recipe.kind) === 'ready'; // false when the opening kind's file failed to load
   ws.setRecipe(sanitize(recipe), { animate: false });
+  // A share link whose kind could not be loaded keeps the default character on stage and says so (R22.10.6).
+  if (!kindOk) announce(t('pick.err').replace('{kind}', kindName(recipe.kind)));
   updateSpec();
   go(step);
   leverBtn.disabled = false;
   // lights stay off for at least 300 ms, then switch on
   await new Promise((r) => setTimeout(r, Math.max(0, 300 - (performance.now() - t0))));
   loader.classList.add('done');
-  if (SHARE) setTimeout(() => ws.powerOn(), 700);
+  if (SHARE && kindOk) setTimeout(() => ws.powerOn(), 700);
 }
 boot();

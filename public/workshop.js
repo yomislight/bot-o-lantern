@@ -1,6 +1,7 @@
 // Bot-o-Lantern workshop: scene, preloaded characters, finishes, wardrobe, moods, lever, lightning, wake, dissect.
 // Parts come from public/models/parts/<kind>.glb with nodes part_head, part_body, part_arm_L/R and empties
-// socket_head, socket_hand_R. All three kinds are built once at load. After that nothing is created, compiled or
+// socket_head, socket_hand_R. Only the kinds asked for (opts.kinds) are built at load; every other kind is fetched, built and
+// compiled on demand by ensureKind(i) (R22.10). Once a kind is ready, nothing is created, compiled or
 // recompiled in the render loop: an option change is a uniform write or a material reference swap.
 //
 // Themes: 'night' (landing page: dark bench, pumpkin-night lights) and 'lab' (build lab and embed: bright product studio).
@@ -16,10 +17,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { KINDS, SLOTS, WARDROBE, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf, itemId } from './bots.js?v=5';
-import { t } from './i18n.js?v=18';
-import { createEmotion, POOL, ICONS } from './emotion.js?v=2';
-import { buildItem, preloadItems, itemReady as glbReady, idleStep, hasIdle, FIT, ANCHOR_K } from './wardrobe.js?v=2';
+import { KINDS, STAGE, SLOTS, WARDROBE, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf, itemId } from './bots.js?v=8';
+import { t } from './i18n.js?v=21';
+import { createEmotion, POOL, ICONS } from './emotion.js?v=3';
+import { buildItem, preloadItems, itemReady as glbReady, idleStep, hasIdle, FIT, ANCHOR_K } from './wardrobe.js?v=5';
 
 const PART_URL = (k) => `models/parts/${k}.glb?v=1`;
 const ITEM_URL = (id) => `models/acc/${id}.glb?v=2`; // GLB wardrobe items only (hat_witch); every other item is built in wardrobe.js
@@ -31,7 +32,7 @@ const IDLE_ITEMS_KEEP_RENDERING = false; // true: a worn balloon or halo keeps t
 // Tune on a real screen with ?bs=<strength> and ?bg=<gain>.
 const BLOOM = { strength: 0.8, radius: 0.35, threshold: 0, gain: 1 };
 const BLOOM_LAYER = 1;
-const EYE_MODE = { pumpkin: 0, ghost: 1, bat: 0 }; // 0: bright texels glow, 1: dark texels glow
+const EYE_MODE = { pumpkin: 0, ghost: 1, bat: 0, mummy: 1, cat: 0, skeleton: 1, zombie: 1 }; // 0: bright texels glow, 1: dark texels glow. The last four are first estimates (design 22.5), tuned from screenshots
 const ACCENT = 0xff7a1a;
 const IDLE_MS = 2000; // stop rendering this long after the last input or animation
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -43,9 +44,15 @@ const lerp = (a, b, k) => a + (b - a) * k;
 const FIN = [
   { cc: 1, ccr: 0.06, rough: 0.3, metal: 0, glow: 0, dim: 0 }, // jelly
   { cc: 0.12, ccr: 0.55, rough: 0.8, metal: 0, glow: 0, dim: 0 }, // vinyl
-  { cc: 0.6, ccr: 0.2, rough: 0.42, metal: 0, glow: 0.55, dim: 0.3 }, // glow in the dark
+  // glow in the dark (R25.3.3, R25.8): a soft even green-cyan layer over the whole body, modulated by the paint's luminance so the face
+  // and the painted detail stay readable under bloom; the tint towards mint-cream is light (mix 0.55) so the original colours show.
+  // The emission does not depend on the lights (glowCol), so it carries the bot when it sleeps or the lab dims. Eyes stay brighter.
+  { cc: 0.6, ccr: 0.2, rough: 0.5, metal: 0, glow: 0.3, dim: 0, main: '#dfffee', mix: 0.55, glowCol: '#39ffb4' },
   { cc: 0.35, ccr: 0.15, rough: 0.24, metal: 1, glow: 0, dim: 0, main: '#ffc247', mix: 0.97, gold: true }, // gold
   { cc: 1, ccr: 0.05, rough: 0.16, metal: 0.25, glow: 0, dim: 0, main: '#f1eeff', mix: 0.72, irid: true }, // holo
+  // ghost (R25.3.2): the Ghost Vision look kept as a finish. A purple translucent shell, opaque at the rim (fresnel), a bright rim
+  // light, eyes opaque and glowing. A transparent material is another program variant, compiled with the others in the warm-up.
+  { cc: 1, ccr: 0.05, rough: 0.25, metal: 0, glow: 0, dim: 0, main: '#7b4fe0', mix: 0.8, ghost: true },
 ];
 
 // Moods: [head pitch, head roll, bob height, bob speed, squash, eye glow x, idle sway]. Eased, so a change never snaps.
@@ -57,6 +64,7 @@ const MOOD = [
   [-0.2, 0, 0.02, 15, 0, 1.5, 0], // startled
 ];
 const MOOD_ICON = [-1, 0, 1, 2, 3]; // atlas cell per mood: heart, dots, Zzz, bang
+const ZZZ_FX = ICONS.indexOf('zzz'); // the emotion particle that looks like the sleepy mood icon
 
 const THEMES = {
   night: {
@@ -64,9 +72,11 @@ const THEMES = {
     arm: 0xb9b3c8, knob: 0x3a1500, knobE: 0.9, coil: 0x2a1c44, coilMetal: 0.6, orb: 0x1a0f33, orbGlow: 0x7d3cff, orbE: 0.2, trim: 0x2a1500,
     bolt: 0xcdb8ff, additive: true, dim: 0.8, exposure: 1, sleepGlow: 0.12,
   },
+  // The lab is a moonlit night (R25.9): a deep purple glossy floor, dark coil posts and lever base, the gold kept. Only the live lab scene
+  // changes: the props are hidden in snapshots, thumbnails, avatars and embeds, so those keep their light stage-colour look.
   lab: {
-    bench: 0xf8f5fb, benchRough: 0.42, benchMetal: 0, ring: 0xc99a3e, ringE: 0, ringMetal: 0.85, leverBase: 0xf3eff7, leverMetal: 0,
-    arm: 0xc99a3e, knob: 0xff7a1a, knobE: 0.3, coil: 0xf6f3fa, coilMetal: 0, orb: 0xece6f6, orbGlow: 0x7b4fe0, orbE: 0, trim: 0xc99a3e,
+    bench: 0x1d1233, benchRough: 0.3, benchMetal: 0.12, ring: 0xc99a3e, ringE: 0, ringMetal: 0.85, leverBase: 0x2a1c44, leverMetal: 0.4,
+    arm: 0xc99a3e, knob: 0xff7a1a, knobE: 0.3, coil: 0x2a1c44, coilMetal: 0.5, orb: 0x1a0f33, orbGlow: 0x7b4fe0, orbE: 0.35, trim: 0xc99a3e,
     bolt: 0x7b4fe0, additive: false, dim: 0.45, exposure: 1.1, sleepGlow: 0.5,
   },
 };
@@ -131,18 +141,35 @@ function headSurfaceY(kd) {
   return mid !== null && mid - ring < hs.y * 0.06 ? Math.max(ring, mid) : ring;
 }
 
-async function loadKinds(onProgress) {
+// One loader pair for the life of the workshop: kinds can arrive later (ensureKind), so the Draco decoder stays up until dispose().
+function makeLoader() {
   const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
   const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
-  let done = 0;
-  const out = [];
-  await Promise.all([...KINDS.map(async (k, i) => {
-    const g = await loader.loadAsync(PART_URL(k));
-    out[i] = analyse(k, g);
-    onProgress?.(++done / KINDS.length);
+  return { loader, draco };
+}
+
+// Loads and analyses one kind's GLB. onProgress(p), p in 0..1, only when the server sends a length. Rejects when the file is missing.
+async function loadKind(loader, i, onProgress) {
+  const g = await loader.loadAsync(PART_URL(KINDS[i]), (e) => { if (e && e.lengthComputable && e.total) onProgress?.(Math.min(1, e.loaded / e.total)); });
+  return analyse(KINDS[i], g);
+}
+
+// The first batch (opts.kinds): loaded together with the GLB wardrobe items. A kind that fails is skipped; when none is left the
+// default kind is tried, and only then does the workshop give up (the page shows its load error).
+async function loadFirst(loader, want, onProgress) {
+  const prog = want.map(() => 0);
+  const tick = () => onProgress?.(prog.reduce((a, b) => a + b, 0) / want.length);
+  const res = await Promise.all([...want.map(async (i, n) => {
+    try { return await loadKind(loader, i, (p) => { prog[n] = p; tick(); }); }
+    catch (err) { console.error('[workshop] could not load', KINDS[i], err); return null; }
+    finally { prog[n] = 1; tick(); }
   }), preloadItems(loader, ITEM_URL)]); // a GLB item that fails to load stays absent: itemReady(id) is false
-  draco.dispose();
-  return { kdata: out };
+  let out = res.slice(0, want.length).filter(Boolean);
+  if (!out.length && !want.includes(DEFAULT.kind)) {
+    try { out = [await loadKind(loader, DEFAULT.kind)]; } catch (err) { console.error('[workshop] could not load', KINDS[DEFAULT.kind], err); }
+  }
+  if (!out.length) throw new Error('no character could be loaded');
+  return out;
 }
 
 function toPhysical(src) {
@@ -164,7 +191,12 @@ export async function createWorkshop(container, opts = {}) {
   if (qs.get('bs') && Number.isFinite(+qs.get('bs'))) BLOOM.strength = +qs.get('bs');
   if (qs.get('bg') && Number.isFinite(+qs.get('bg'))) BLOOM.gain = +qs.get('bg');
   const EMIT = { value: 0 }; // 1 only while the bloom pass renders: shaders output emissive light alone
-  const { kdata } = await loadKinds((p) => onProgress?.(p * 0.7));
+  // R22.10: only the kinds asked for are loaded now (default: the default kind); every other kind loads on demand (ensureKind).
+  const want = [...new Set(Array.isArray(opts.kinds) ? opts.kinds.filter((i) => Number.isInteger(i) && i >= 0 && i < KINDS.length) : [])];
+  if (!want.length) want.push(DEFAULT.kind);
+  const { loader, draco } = makeLoader();
+  let kdata;
+  try { kdata = await loadFirst(loader, want, (p) => onProgress?.(p * 0.7)); } catch (err) { draco.dispose(); throw err; }
   const GAIN = { value: BLOOM_ON ? BLOOM.gain : 1 }; // emissive multiplier shared by every hooked material (1 for snapshots)
   const rmq = window.matchMedia('(prefers-reduced-motion: reduce)');
   const reduced = () => rmq.matches;
@@ -256,15 +288,31 @@ export async function createWorkshop(container, opts = {}) {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.012, 8, 120), ringMat);
   ring.rotation.x = Math.PI / 2; ring.position.y = 0.002;
   scene.add(bench, ring);
-  // soft contact shadow under the bot (lab only)
+  // soft contact shadow under the bot (lab only): black, because the floor is a night purple now
   const blobTex = canvasTex(128, 128, (c, w, h) => {
     const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    g.addColorStop(0, 'rgba(30,22,48,.34)'); g.addColorStop(0.55, 'rgba(30,22,48,.12)'); g.addColorStop(1, 'rgba(30,22,48,0)');
+    g.addColorStop(0, 'rgba(0,0,0,.5)'); g.addColorStop(0.55, 'rgba(0,0,0,.2)'); g.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = g; c.fillRect(0, 0, w, h);
   });
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }));
   blob.rotation.x = -Math.PI / 2; blob.position.y = 0.004; blob.visible = LAB;
   scene.add(blob);
+  // the kind's stage colour as a pool of light on the floor, with a faint ring near its edge (lab only, R25.9). Additive, so it only
+  // adds light to the dark floor. Created here, at load, so the load warm-up compiles it. It is one of the props: hidden in embeds,
+  // by setStage(false) and in snapshots. switchRig sets its colour from STAGE[kind].
+  let pool = null;
+  if (LAB) {
+    const poolTex = canvasTex(256, 256, (c, w, h) => {
+      const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(0.5, 'rgba(255,255,255,.24)'); g.addColorStop(0.8, 'rgba(255,255,255,.1)');
+      g.addColorStop(0.9, 'rgba(255,255,255,.3)'); g.addColorStop(0.96, 'rgba(255,255,255,.08)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+    });
+    pool = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 2.7), new THREE.MeshBasicMaterial({ map: poolTex, color: new THREE.Color(STAGE[DEFAULT.kind]), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    pool.rotation.x = -Math.PI / 2; pool.position.y = 0.003;
+    pool.raycast = () => {};
+    scene.add(pool);
+  }
 
   const lever = new THREE.Group();
   const leverBase = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.18), new THREE.MeshStandardMaterial({ color: T.leverBase, roughness: 0.45, metalness: T.leverMetal }));
@@ -301,7 +349,7 @@ export async function createWorkshop(container, opts = {}) {
     scene.add(g);
     return { g, orbMat, top: new THREE.Vector3() };
   });
-  const props = [bench, ring, lever, ...coils.map((c) => c.g)];
+  const props = [bench, ring, lever, ...coils.map((c) => c.g), ...(pool ? [pool] : [])];
   if (embed) props.forEach((o) => { o.visible = false; });
 
   // ---------- lightning (preallocated; the loop only rewrites vertex data) ----------
@@ -325,6 +373,32 @@ export async function createWorkshop(container, opts = {}) {
   flashSprite.visible = false;
   scene.add(flashSprite);
   if (BLOOM_ON) { boltMat.color.multiplyScalar(2); flashSprite.material.color.setScalar(2); } // a little HDR, so the strike blooms hard
+  // magic sparkle (desktop pet Trick, ws.sparkle()): a burst of small star glints that pop around the bot for 0.8 s. The sprites, their
+  // materials and the star texture are made here, once, with the same SpriteMaterial settings as the flash sprite (same program), and a
+  // burst only rewrites numbers: no allocation, no new program. Their colours are warm gold and the current eye colour.
+  const SPARK_N = 12, SPARK_S = 0.8, SPARK_LIFE = 0.5; // glints, seconds in all, seconds per glint
+  const starTex = canvasTex(128, 128, (c, w, h) => { // a crisp four-point sparkle: thin cross spikes, a small soft core, short diagonal spikes
+    const m = w / 2;
+    c.clearRect(0, 0, w, h);
+    const g = c.createRadialGradient(m, m, 0, m, m, m * 0.3);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.5, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    const spikes = () => { // concave sides: the control points sit near the centre, so each arm is a thin needle
+      c.beginPath();
+      c.moveTo(m, 1); c.quadraticCurveTo(m + 9, m - 9, w - 1, m); c.quadraticCurveTo(m + 9, m + 9, m, h - 1);
+      c.quadraticCurveTo(m - 9, m + 9, 1, m); c.quadraticCurveTo(m - 9, m - 9, m, 1); c.fill();
+    };
+    c.fillStyle = '#fff'; spikes();
+    c.save(); c.translate(m, m); c.rotate(Math.PI / 4); c.scale(0.4, 0.4); c.translate(-m, -m); c.globalAlpha = 0.8; spikes(); c.restore();
+  });
+  const sparks = Array.from({ length: SPARK_N }, () => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false }));
+    s.visible = false; s.renderOrder = 12; s.raycast = () => {};
+    scene.add(s);
+    return s;
+  });
+  const spA = new Float32Array(SPARK_N), spR = new Float32Array(SPARK_N), spD = new Float32Array(SPARK_N), spZ = new Float32Array(SPARK_N), spP = new Float32Array(SPARK_N);
+  const SPARK_GOLD = new THREE.Color(0xffc247);
   const _d = new THREE.Vector3();
   const SKY = new THREE.Vector3(0.2, 3.2, -0.2);
   function jag(line, a, b, amp) {
@@ -410,7 +484,7 @@ export async function createWorkshop(container, opts = {}) {
   const nowS = () => performance.now() * 0.001;
   emo.touch(nowS());
 
-  // ---------- characters: all three are built now and only shown or hidden afterwards ----------
+  // ---------- characters: the first kinds are built now, later ones when they arrive (ensureKind); a rig is only shown or hidden afterwards ----------
   const bot = new THREE.Group();
   scene.add(bot);
   const shared = { uEye: { value: new THREE.Color(EYE_COLORS[0]) }, uGlow: { value: T.sleepGlow } };
@@ -429,22 +503,26 @@ export async function createWorkshop(container, opts = {}) {
   // hero) nothing lit them. uYel (pumpkin head only) adds a second test, "yellow-ness" = min(r, g) - b - |r - g|, measured on the
   // linear texels of pumpkin.glb texture 0: eyes about 0.35 to 0.39, lime dots about 0.28 or lower, orange skin negative (about -0.76).
   // The ramp is smoothstep(0.26, 0.32). Same program text for every mesh, only the uniform differs.
-  function makeVariants(src, bbox, eyes, mode, yellow) {
+  function makeVariants(src, bbox, eyes, mode, yellow, band) {
     const baseM = toPhysical(src);
     const bmin = { value: bbox.min.clone() }, bmax = { value: bbox.max.clone() };
     const useEye = { value: eyes ? 1 : 0 }, modeU = { value: mode }, yelU = { value: yellow ? 1 : 0 };
+    const bandU = { value: new THREE.Vector2(band ? band[0] : 0.3, band ? band[1] : 0.55) }; // mode 1: the head height range of the eyes (R25.2.1)
     return FIN.map((F, i) => {
       const m = i === 0 ? baseM : baseM.clone();
       m.clearcoat = F.cc; m.clearcoatRoughness = F.ccr; m.roughness = F.rough; m.metalness = F.metal;
       m.envMap = F.gold ? envGold : null; m.envMapIntensity = F.gold ? 1.6 : 1;
       m.iridescence = F.irid ? 1 : 0; m.iridescenceIOR = 1.6; m.iridescenceThicknessRange = [180, 760];
+      m.transparent = !!F.ghost; m.depthWrite = !F.ghost; // the ghost shell is translucent (design 25.2)
       const own = !!F.main;
       const u = {
-        uMain: { value: new THREE.Color(own ? F.main : '#ffffff') }, // only gold and holo tint; finishes 0 to 2 show the original texture (uMix 0)
+        uMain: { value: new THREE.Color(own ? F.main : '#ffffff') }, // glow, gold, holo and ghost tint; jelly and vinyl show the original texture (uMix 0)
         uMix: { value: own ? F.mix : 0 },
         uEye: shared.uEye, uGlow: shared.uGlow, uBloomGain: GAIN, uEmitOnly: EMIT,
         uBodyGlow: { value: F.glow }, uDim: { value: F.dim },
-        uBoxMin: bmin, uBoxMax: bmax, uUseEye: useEye, uMode: modeU, uYel: yelU,
+        uGlowCol: { value: new THREE.Color(F.glowCol || '#000000') },
+        uGhost: { value: F.ghost ? 1 : 0 }, uGhostCol: { value: new THREE.Color('#9a78ff') },
+        uBoxMin: bmin, uBoxMax: bmax, uUseEye: useEye, uMode: modeU, uYel: yelU, uEyeBand: bandU,
       };
       m.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, u);
@@ -452,15 +530,29 @@ export async function createWorkshop(container, opts = {}) {
           .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
           .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nuniform vec3 uMain, uEye, uBoxMin, uBoxMax;\nuniform float uMix, uGlow, uUseEye, uMode, uBodyGlow, uDim, uBloomGain, uEmitOnly, uYel;')
+          .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nuniform vec3 uMain, uEye, uBoxMin, uBoxMax, uGlowCol, uGhostCol;\nuniform vec2 uEyeBand;\nuniform float uMix, uGlow, uUseEye, uMode, uBodyGlow, uDim, uBloomGain, uEmitOnly, uYel, uGhost;')
           .replace('#include <map_fragment>', `#include <map_fragment>
           vec3 nP = (vObjPos - uBoxMin) / max(uBoxMax - uBoxMin, vec3(1e-4));
-          float region = smoothstep(0.5, 0.62, nP.z) * smoothstep(0.25, 0.4, nP.y) * (1.0 - smoothstep(0.78, 0.92, nP.y));
+          float faceF = smoothstep(0.5, 0.62, nP.z);
+          float region = faceF * smoothstep(0.25, 0.4, nP.y) * (1.0 - smoothstep(0.78, 0.92, nP.y));
+          float band = faceF * smoothstep(uEyeBand.x - 0.04, uEyeBand.x, nP.y) * (1.0 - smoothstep(uEyeBand.y, uEyeBand.y + 0.04, nP.y));
           float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-          float eyeMask = region * (1.0 - uMode) * max(smoothstep(0.9, 0.96, lum), uYel * smoothstep(0.26, 0.32, min(diffuseColor.r, diffuseColor.g) - diffuseColor.b - abs(diffuseColor.r - diffuseColor.g))) * uUseEye;
+          float bright = max(smoothstep(0.9, 0.96, lum), uYel * smoothstep(0.26, 0.32, min(diffuseColor.r, diffuseColor.g) - diffuseColor.b - abs(diffuseColor.r - diffuseColor.g)));
+          float dark = 1.0 - smoothstep(0.1, 0.26, lum);
+          float eyeMask = mix(region * bright, band * dark, uMode) * uUseEye;
+          float eyeCore = (1.0 - uMode) * smoothstep(0.985, 1.0, lum) * 0.45;
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(uEye, vec3(1.0), eyeCore), eyeMask);
           diffuseColor.rgb = mix(diffuseColor.rgb, uMain * (0.3 + 1.1 * lum), uMix * (1.0 - eyeMask));
           diffuseColor.rgb *= 1.0 - uDim * (1.0 - eyeMask);`)
-          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);\ntotalEmissiveRadiance += uEye * (uBloomGain * (eyeMask * uGlow * 0.7 + rimF * uMode * uUseEye * uGlow * 0.35) + diffuseColor.rgb * uBodyGlow * (1.0 - eyeMask));')
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          float ndv = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+          float rimF = pow(1.0 - ndv, 3.0);
+          float fres = pow(1.0 - ndv, 2.2);
+          vec3 eyeCol = max(mix(vec3(dot(uEye, vec3(0.3333))), uEye, 1.3), vec3(0.0));
+          totalEmissiveRadiance += eyeCol * (uBloomGain * (eyeMask * uGlow * 0.5 + rimF * uMode * uUseEye * uGlow * 0.3));
+          totalEmissiveRadiance += uGlowCol * (uBodyGlow * (0.25 + 0.75 * lum)) * (1.0 - eyeMask);
+          totalEmissiveRadiance += uGhostCol * (uGhost * (0.35 + 1.4 * fres) * 0.8) * (1.0 - eyeMask);
+          diffuseColor.a = mix(diffuseColor.a, mix(0.2 + 0.8 * fres, 1.0, eyeMask), uGhost);`)
           .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, totalEmissiveRadiance, uEmitOnly);\n#include <opaque_fragment>');
       };
       m.customProgramCacheKey = () => 'bol-tint';
@@ -490,7 +582,10 @@ export async function createWorkshop(container, opts = {}) {
     m.customProgramCacheKey = () => 'bol-gain';
   }
 
-  const rigs = [];
+  const rigs = []; // the built rigs only (dense, in load order); every loop over them stays valid while kinds arrive later
+  const rigAt = KINDS.map(() => null); // rig by kind index, null until that kind is built
+  const kstate = KINDS.map(() => ({ s: 'idle', p: 0, promise: null })); // 'idle' | 'loading' | 'ready' | 'failed'
+  let pending = null; // { rec, opts }: the latest recipe asked for a kind that is not ready yet (the last request wins)
   const V3 = () => new THREE.Vector3();
   const tr = (v) => new THREE.Matrix4().makeTranslation(v.x, v.y, v.z);
 
@@ -521,7 +616,8 @@ export async function createWorkshop(container, opts = {}) {
       o.castShadow = true; o.receiveShadow = true;
       o.geometry.boundingBox || o.geometry.computeBoundingBox();
       const multi = Array.isArray(o.material);
-      const sets = (multi ? o.material : [o.material]).map((m) => makeVariants(m, o.geometry.boundingBox, eyes, mode, eyes && rig.kind === 'pumpkin'));
+      const fy = ANCHOR_K.faceY[rig.kind] ?? 0.42; // the eyes sit about here, as a fraction of the head's height (also used to place glasses)
+      const sets = (multi ? o.material : [o.material]).map((m) => makeVariants(m, o.geometry.boundingBox, eyes, mode, eyes && rig.kind === 'pumpkin', [fy - 0.14, fy + 0.14]));
       o.userData.byFinish = FIN.map((_, f) => (multi ? sets.map((s) => s[f]) : sets[0][f]));
       o.material = o.userData.byFinish[0];
       rig.meshes.push(o);
@@ -670,7 +766,16 @@ export async function createWorkshop(container, opts = {}) {
     });
     return rig;
   }
-  kdata.forEach((kd, i) => rigs.push(buildRig(kd, i)));
+  // Builds a kind's rig from its analysed GLB and registers it. It stays hidden until switchRig shows it.
+  function adopt(kd) {
+    const idx = KINDS.indexOf(kd.kind);
+    const rig = buildRig(kd, idx);
+    rigs.push(rig);
+    rigAt[idx] = rig;
+    kstate[idx].s = 'ready'; kstate[idx].p = 1;
+    return rig;
+  }
+  kdata.forEach(adopt);
   onProgress?.(0.8);
 
   // ---------- state ----------
@@ -686,6 +791,14 @@ export async function createWorkshop(container, opts = {}) {
   let time = 0, phase = 0, raf = 0, alive = true, running = false, paused = false, lastActive = 0, camDirty = true;
   let yaw = 0, pitch = 0, stepK = 0, stepGoal = 0, popT = 1;
   let hopY = 0, hopV = 0, landK = 0, flashT = 1, iconA = 0, iconShown = -1;
+  let flashLen = 0.4, sparkT = 9; // seconds the flash lasts; seconds since the last sparkle() (9 = none running)
+  // flash look. pulse() (lab Surprise me, the Trick's spark): the big purple pop, the same numbers as always. sparkle() (the desktop
+  // pet): a small glow on the head, a lighter key and exposure pop, so the bot stays readable and nothing fills the window.
+  let flashScale = 1.6, flashAlpha = 0.8, flashKey = 1.2, flashExp = 0.35, flashHdr = 2, flashHead = false;
+  const setFlash = (len, scale, alpha, key, exp, hdr, head) => {
+    flashLen = len; flashScale = scale; flashAlpha = alpha; flashKey = key; flashExp = exp; flashHead = head;
+    flashHdr = hdr; flashSprite.material.color.setScalar(BLOOM_ON ? hdr : 1);
+  };
   let chompT = 9; // seconds since the last chomp(); 9 = none running (a chomp lasts 0.5 s)
   let lastClickMs = -1e9; // double click detection
   const MC = new Float32Array(MOOD[0]); // eased mood values
@@ -729,7 +842,7 @@ export async function createWorkshop(container, opts = {}) {
   }
   function switchRig(idx, anim) {
     if (R) R.group.visible = false;
-    R = rigs[idx];
+    R = rigAt[idx];
     R.group.visible = true;
     Object.assign(fit, R.fit);
     if (!fitC.ready) { Object.assign(fitC, fit); fitC.ready = true; }
@@ -738,13 +851,27 @@ export async function createWorkshop(container, opts = {}) {
     iconSprite.position.set(R.headTop.x + R.slots.head.size.x * 0.35, R.headTop.y + R.fit.hh * 0.12, R.headTop.z);
     iconSprite.scale.setScalar(R.fit.hh * 0.2);
     blob.scale.set(R.fit.hw * 2.6, R.fit.hw * 2.6, 1);
+    if (pool) pool.material.color.set(STAGE[idx]); // the pool of light takes the kind's stage colour
     R.list.forEach((s) => { s.tw = false; s.anim.scale.setScalar(1); s.anim.position.copy(s.pivot); });
     if (anim) { R.list.forEach((s) => s.has && startTween(s)); startSeam(R.slots.body); emit('stitch'); }
     camDirty = true;
     setLabelsDirty();
   }
-  function setRecipe(rec, { animate = true } = {}) {
+  function setRecipe(rec, opts2 = {}) {
+    const { animate = true } = opts2;
     const r = sanitize(rec);
+    // R22.10.3: a kind that is not built yet keeps the stage as it is (no blank frame) while it loads; the latest request
+    // wins and is applied, with its own options, when the kind arrives. A request for a ready kind cancels any pending one.
+    if (!rigAt[r.kind]) {
+      pending = { rec: r, opts: opts2 };
+      ensureKind(r.kind).then((ok) => {
+        if (!pending || pending.rec.kind !== r.kind) return; // a newer request replaced this one
+        const p = pending; pending = null;
+        if (ok) setRecipe(p.rec, p.opts);
+      });
+      return r;
+    }
+    pending = null;
     const prev = cur;
     cur = r;
     const anim = animate && !reduced();
@@ -1179,7 +1306,7 @@ export async function createWorkshop(container, opts = {}) {
   }
 
   // ---------- perf overlay (?perf=1) ----------
-  let perfEl = null, perfT = 0, perfFrames = 0, perfFps = 0, progBase = 0;
+  let perfEl = null, perfT = 0, perfFrames = 0, perfFps = 0, progBase = 0, arrivalProgs = 0;
   if (PERF) {
     perfEl = document.createElement('pre');
     perfEl.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9999;margin:0;padding:6px 8px;font:11px/1.4 ui-monospace,Menlo,monospace;background:#1E1630;color:#8CFF3A;border-radius:6px;pointer-events:none;white-space:pre';
@@ -1188,8 +1315,9 @@ export async function createWorkshop(container, opts = {}) {
   function perfDraw(idle) {
     if (!perfEl) return;
     const inf = renderer.info, progs = inf.programs ? inf.programs.length : 0;
-    perfEl.textContent = `${idle ? 'idle (render paused)' : perfFps.toFixed(0) + ' fps'}\ncalls ${inf.render.calls}  tris ${inf.render.triangles}\ngeo ${inf.memory.geometries}  tex ${inf.memory.textures}\nprograms ${progs} (+${progs - progBase} since load)`;
-    window.__perf = { fps: perfFps, idle, calls: inf.render.calls, triangles: inf.render.triangles, programs: progs, programsSinceLoad: progs - progBase };
+    const kinds = KINDS.map((k, i) => `${k}:${kstate[i].s}`).join(' ');
+    perfEl.textContent = `${idle ? 'idle (render paused)' : perfFps.toFixed(0) + ' fps'}\ncalls ${inf.render.calls}  tris ${inf.render.triangles}\ngeo ${inf.memory.geometries}  tex ${inf.memory.textures}\nprograms ${progs} (+${progs - progBase} since load, arrivals +${arrivalProgs})\nkinds ${kinds}`;
+    window.__perf = { fps: perfFps, idle, calls: inf.render.calls, triangles: inf.render.triangles, programs: progs, programsSinceLoad: progs - progBase, arrivalPrograms: arrivalProgs, kinds: KINDS.map((k, i) => `${k}:${kstate[i].s}`) };
   }
 
   // ---------- loop ----------
@@ -1233,14 +1361,34 @@ export async function createWorkshop(container, opts = {}) {
     if (labDirty && !seq) { labDirty = false; applyLab(); }
     // mini summon flash (Surprise me): a short key-light and exposure pop, plus the glow sprite
     if (flashT < 1 && !seq && R) {
-      flashT = Math.min(1, flashT + dt / 0.4); busy = true;
+      flashT = Math.min(1, flashT + dt / flashLen); busy = true;
       const f = (1 - flashT) * (1 - flashT);
-      key.intensity = base.key * (1 + f * 1.2);
-      renderer.toneMappingExposure = T.exposure * (1 + f * 0.35);
+      key.intensity = base.key * (1 + f * flashKey);
+      renderer.toneMappingExposure = T.exposure * (1 + f * flashExp);
       flashSprite.visible = flashT < 1;
-      flashSprite.position.copy(R.headTop);
-      flashSprite.material.opacity = 0.8 * f;
+      if (flashHead) flashSprite.position.set(R.headTop.x, R.headTop.y - R.slots.head.size.y * 0.45, R.headTop.z - Math.max(0.15, R.slots.head.size.z * 0.7)); // a halo BEHIND the head: the head occludes it, so it never paints over the face
+      else flashSprite.position.copy(R.headTop);
+      flashSprite.scale.setScalar(flashScale);
+      flashSprite.material.opacity = flashAlpha * f;
+      // the head halo would show through a translucent shell (Ghost Vision on or on its way, or the ghost finish): skip it then, the glints stay
+      if (flashHead && (xr > 0.05 || xrGoal > 0.05 || finishIdx === 5)) flashSprite.material.opacity = 0;
       if (flashT >= 1) { key.intensity = base.key; renderer.toneMappingExposure = T.exposure; flashSprite.material.opacity = 0; }
+    }
+    // sparkle burst: glints around the worn-fit box, each one pops in and out over SPARK_LIFE after its own small delay
+    if (sparkT < SPARK_S) {
+      sparkT += dt; busy = true;
+      const hh = fitC.hh, hw = Math.max(fitC.hw, hh * 0.3);
+      for (let i = 0; i < SPARK_N; i++) {
+        const s = sparks[i], k = (sparkT - spD[i]) / SPARK_LIFE;
+        if (k <= 0 || k >= 1) { s.visible = false; continue; }
+        const a = spA[i], r = spR[i] * (1 + 0.35 * k), pop = Math.sin(k * Math.PI);
+        s.visible = true;
+        s.position.set(Math.cos(a) * r * hw * 1.25, fitC.cy + Math.sin(a) * r * hh * 0.55 + 0.08 * hh * k, 0.3);
+        s.scale.setScalar(spZ[i] * hh * (0.25 + 0.75 * pop) * (0.85 + 0.15 * Math.sin(sparkT * 40 + spP[i]))); // a quick pop and twinkle
+        s.material.opacity = Math.min(1, pop * 1.4);
+        s.material.rotation = spP[i] * 0.1 + k * 0.5;
+      }
+      if (sparkT >= SPARK_S) for (let i = 0; i < SPARK_N; i++) sparks[i].visible = false;
     }
     leverPivot.rotation.x = lerp(-0.55, 0.75, clamp(leverT, -0.1, 1.05));
     knobMat.emissiveIntensity = (awake ? T.knobE * 0.55 : T.knobE + 0.5 * T.knobE * (rm ? 0 : Math.sin(time * 3))) * L.ring;
@@ -1369,7 +1517,7 @@ export async function createWorkshop(container, opts = {}) {
       const hz = R.headTop;
       for (let i = 0; i < POOL; i++) {
         const sp = fxSprites[i], k = emoFx.kind[i];
-        if (k < 0 || !showFx) { if (sp.visible) sp.visible = false; continue; }
+        if (k < 0 || !showFx || (k === ZZZ_FX && iconA > 0.05 && iconShown === MOOD_ICON[3])) { if (sp.visible) sp.visible = false; continue; } // never two Zzz at once: the mood icon wins (R25.5)
         if (sp.userData.k !== k) { sp.userData.k = k; sp.material.map = fxTex[k]; }
         sp.visible = true;
         sp.position.set(hz.x + emoFx.x[i] * hh, topY + bot.position.y + emoFx.y[i] * hh, hz.z + bot.position.z);
@@ -1400,7 +1548,8 @@ export async function createWorkshop(container, opts = {}) {
       const k = rm ? 1 : 1 - Math.exp(-dt * 3.2);
       let mv = 0;
       for (let i = 0; i < VF.length; i++) { const f = VF[i]; const d = vg[f] - vc[f]; mv += Math.abs(d); vc[f] += d * k; }
-      if (mv > 0.0004) { busy = true; applyView(); }
+      if (mv > 0.0004) busy = true;
+      if (mv > 0.0004 || camDirty) { applyView(); camDirty = false; } // camDirty: a resize or layout() in view mode re-applies the view even when no goal moved (R24.1)
     } else if (camDirty) placeCamera();
 
     if (W > 1 && H > 1) {
@@ -1421,26 +1570,31 @@ export async function createWorkshop(container, opts = {}) {
   const BLACK = new THREE.MeshBasicMaterial({ color: 0x000000 });
   const dark = [], hide = [], botMeshes = [];
   let darkSave = [], hideSave = [], botSave = [];
-  function setupBloom() {
-    if (!composer) return;
-    const on = (o) => o.layers.enable(BLOOM_LAYER);
-    rigs.forEach((r) => {
-      r.meshes.forEach((o) => { on(o); botMeshes.push(o); }); // eyes and glow finishes live in the bot shader
-      r.orbs.forEach((o) => on(o.m));
+  const bloomOn = (o) => o.layers.enable(BLOOM_LAYER);
+  // Registers rigs and classifies everything under `root` for the bloom pass. At load: (scene, every rig). When a kind arrives
+  // later: (that rig's group, [that rig]), so the lists grow without a scan of the whole scene.
+  function bloomScan(root, rs) {
+    rs.forEach((r) => {
+      r.meshes.forEach((o) => { bloomOn(o); botMeshes.push(o); }); // eyes and glow finishes live in the bot shader
+      r.orbs.forEach((o) => bloomOn(o.m));
     });
-    [seam, flashSprite, ...bolts].forEach(on);
-    scene.traverse((o) => { // anything else with an emissive colour: rivet and ring lights, coil balls, lantern glass, trims
+    root.traverse((o) => { // anything else with an emissive colour: rivet and ring lights, coil balls, lantern glass, trims
       if (!o.isMesh || o.layers.isEnabled(BLOOM_LAYER)) return;
-      if ((Array.isArray(o.material) ? o.material : [o.material]).some((m) => m.isMeshStandardMaterial && (m.emissive.getHex() !== 0 || m.emissiveMap))) on(o);
+      if ((Array.isArray(o.material) ? o.material : [o.material]).some((m) => m.isMeshStandardMaterial && (m.emissive.getHex() !== 0 || m.emissiveMap))) bloomOn(o);
     });
-    scene.traverse((o) => {
-      if (o === scene || o.isLight || o.layers.isEnabled(BLOOM_LAYER)) return;
+    root.traverse((o) => {
+      if (o === scene || o === root || o.isLight || o.layers.isEnabled(BLOOM_LAYER)) return;
       if (o.isMesh) {
         if ((Array.isArray(o.material) ? o.material : [o.material]).some((m) => m.transparent)) hide.push(o); // blob, lever hit sphere: not occluders
         else dark.push(o);
       } else if (o.isSprite || o.isLine || o.isPoints) hide.push(o);
     });
     darkSave = new Array(dark.length); hideSave = new Array(hide.length); botSave = new Array(botMeshes.length);
+  }
+  function setupBloom() {
+    if (!composer) return;
+    [seam, flashSprite, ...bolts, ...sparks].forEach(bloomOn);
+    bloomScan(scene, rigs);
   }
   function renderBloomed(dt) {
     const sm = renderer.shadowMap;
@@ -1481,14 +1635,71 @@ export async function createWorkshop(container, opts = {}) {
     scene.updateMatrixWorld(true);
   }
 
+  // ---------- kinds that arrive after load (R22.10) ----------
+  const progCount = () => (renderer.info.programs ? renderer.info.programs.length : 0);
+  // Prepares a freshly built rig for the loop: emissive gain on its materials, bloom lists, then the same warm-up the first kinds
+  // get (every finish, Ghost Vision, direct and composer render), so showing it later costs no compile. Programs this adds are
+  // counted as arrival programs and moved out of `since load` (design 22.6): the arrival is the load of that kind.
+  function arrive(rig) {
+    rig.group.traverse((o) => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(hookGain); });
+    if (composer) bloomScan(rig.group, [rig]);
+    const before = progCount();
+    const saved = [];
+    rig.group.traverse((o) => { saved.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; }); // holders and orbs too, so every item compiles
+    const run = () => { renderer.render(scene, camera); if (composer) renderBloomed(0); };
+    try {
+      for (let f = 0; f < FIN.length; f++) { rig.meshes.forEach((o) => { o.material = o.userData.byFinish[f]; }); run(); }
+      rig.meshes.forEach((o) => { o.material = ghostMat; }); run();
+    } finally {
+      rig.meshes.forEach((o) => { o.material = o.userData.byFinish[0]; });
+      saved.forEach(([o, v, fc]) => { o.visible = v; o.frustumCulled = fc; });
+      scene.updateMatrixWorld(true);
+    }
+    const added = progCount() - before;
+    if (added > 0) { arrivalProgs += added; progBase += added; }
+    // the warm-up drew every object at once into the canvas: draw a proper frame in the same task, so it never reaches the screen
+    if (W > 1 && H > 1) { if (composer) renderBloomed(0); else renderer.render(scene, camera); }
+    poke();
+  }
+
+  // Loads, builds and compiles a kind. Resolves true when it is ready (also when it already was), false on failure (never rejects).
+  function ensureKind(i) {
+    if (!alive || !Number.isInteger(i) || i < 0 || i >= KINDS.length) return Promise.resolve(false);
+    const st = kstate[i];
+    if (st.s === 'ready') return Promise.resolve(true);
+    if (st.s === 'loading') return st.promise;
+    st.s = 'loading'; st.p = 0;
+    emit('kindloading', { kind: i });
+    st.promise = (async () => {
+      let rig = null;
+      try {
+        const kd = await loadKind(loader, i, (p) => { st.p = p; emit('kindprogress', { kind: i, p }); });
+        if (!alive) return false;
+        rig = adopt(kd);
+        st.s = 'loading'; // adopt marks the kind ready; it is only ready once it has been compiled
+        arrive(rig);
+        st.s = 'ready'; st.p = 1;
+        emit('kindready', { kind: i });
+        return true;
+      } catch (err) {
+        console.error('[workshop] could not load', KINDS[i], err);
+        if (rig) { rigs.splice(rigs.indexOf(rig), 1); rigAt[i] = null; rig.group.removeFromParent(); }
+        st.s = 'failed'; st.p = 0;
+        emit('kindfail', { kind: i });
+        return false;
+      }
+    })();
+    return st.promise;
+  }
+
   layout();
   if (W < 2) { W = Math.max(2, container.clientWidth || 800); H = Math.max(2, container.clientHeight || 600); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); composer?.setSize(W, H); }
   rigs.forEach((r) => { r.group.visible = false; });
-  switchRig(0, false);
+  switchRig(rigs[0].idx, false); // the first kind that loaded (normally opts.kinds[0])
   warm();
   onProgress?.(0.95);
   progBase = renderer.info.programs ? renderer.info.programs.length : 0;
-  setRecipe(DEFAULT, { animate: stitchIntro });
+  setRecipe({ ...DEFAULT, kind: rigs[0].idx }, { animate: stitchIntro });
   fitC.cy = fit.cy; fitC.hh = fit.hh; fitC.hw = fit.hw;
   placeCamera();
   poke();
@@ -1506,6 +1717,7 @@ export async function createWorkshop(container, opts = {}) {
     perfEl?.remove();
     rigs.forEach((r) => { r.meshes.forEach((o) => o.userData.byFinish.flat(2).forEach((m) => m.dispose())); });
     ghostMat.dispose(); orbGeo.dispose();
+    draco.dispose(); // kept alive since load so later kinds can decode (ensureKind)
     renderer.dispose(); composer?.dispose(); bloomComposer?.dispose(); BLACK.dispose(); pmrem.dispose(); cv.remove();
   }
 
@@ -1577,6 +1789,7 @@ export async function createWorkshop(container, opts = {}) {
         canvas: [cv.width, cv.height], fit: { cy: r3(fit.cy), hh: r3(fit.hh), hw: r3(fit.hw) }, fitC: { cy: r3(fitC.cy), hh: r3(fitC.hh), hw: r3(fitC.hw) },
         camera: { pos: [r3(p.x), r3(p.y), r3(p.z)], dist: r3(d), fov: camera.fov, aspect: r3(camera.aspect), near: camera.near, far: camera.far },
         running, paused, hidden: document.hidden, bloom: !!composer, items: R ? SLOTS.map((s) => itemId(cur, s)) : [],
+        kinds: KINDS.map((k, i) => `${k}:${kstate[i].s}`),
       };
     },
     powerOn,
@@ -1610,7 +1823,10 @@ export async function createWorkshop(container, opts = {}) {
     // scroll camera: az/el radians, zoom (1 = bot fills about 74% of the height), cx/cy = bot centre as screen fractions, dy = target shift in bot heights
     setView(v) {
       Object.assign(vg, v);
-      if (!view) { view = true; Object.assign(vc, vg); layout(); } else if (reduced()) { Object.assign(vc, vg); applyView(); }
+      if (!view) { // first call: snap to the goal and apply it now, so the very first frame is right (R24.1). Later goals ease.
+        view = true; Object.assign(vc, vg); layout(); applyView();
+        if (W >= 2) camDirty = false;
+      } else if (reduced()) { Object.assign(vc, vg); applyView(); }
       poke();
     },
     // zoom/cx/cy that put the bot centre at pixel (x, y) with an apparent height of h pixels
@@ -1621,8 +1837,26 @@ export async function createWorkshop(container, opts = {}) {
     hop,
     // desktop pet feeding: a short head bob (none under reduced motion)
     chomp() { if (!reduced()) chompT = 0; poke(); },
-    pulse() { hop(); flashT = 0; startSeam(R.slots.body); emit('stitch'); },
-    resetView() { oAzg = 0; oElg = 0.12; oZg = 1; poke(); },
+    pulse() { hop(); setFlash(0.4, 1.6, 0.8, 1.2, 0.35, 2, false); flashT = 0; startSeam(R.slots.body); emit('stitch'); },
+    // desktop pet Trick: a burst of small star glints around the bot (warm gold and the eye colour, about 0.8 s) with a light, small
+    // flash: a glow about the size of the head (alpha 0.5 at most), a mild key and exposure pop. Nothing under reduced motion
+    // (the caller adds its own soft glow). It replaces the flash pulse() may have just started, so the Trick's spark stays readable.
+    sparkle() {
+      if (!R || reduced()) return;
+      for (let i = 0; i < SPARK_N; i++) {
+        spA[i] = ((i + Math.random() * 0.8) / SPARK_N) * Math.PI * 2; // spread round the bot
+        spR[i] = 0.55 + Math.random() * 0.55;
+        spD[i] = Math.random() * (SPARK_S - SPARK_LIFE);
+        spZ[i] = 0.04 + Math.random() * 0.04; // size in bot heights: 0.04 to 0.08
+        spP[i] = Math.random() * 6.2832;
+        sparks[i].material.color.copy(i % 2 ? shared.uEye.value : SPARK_GOLD).multiplyScalar(BLOOM_ON ? 1.5 : 1);
+      }
+      const head = R.slots.head.size;
+      setFlash(0.5, Math.max(0.3, Math.max(head.x, head.y) * 1.9), 0.3, 0.3, 0.08, 1, true); // a halo round the head: alpha 0.3, no HDR push
+      sparkT = 0; flashT = 0;
+      poke();
+    },
+    resetView() { oAzg = 0; oElg = 0.12; oZg = 1; if (view) { Object.assign(vc, vg); camDirty = true; } poke(); },
     setLeverEnabled(on) { leverOn = !!on; },
     setPaused(v) { paused = !!v; if (!paused) { emo.touch(nowS()); poke(); } },
     // emotion: idle, happy, thinking, sad, sleepy, startled, celebrate. Returns false for an unknown name.
@@ -1662,8 +1896,18 @@ export async function createWorkshop(container, opts = {}) {
       poke();
     },
     poke,
-    // pre-rendered cards for the character picker (one transparent canvas per kind)
+    // pre-rendered cards, one transparent canvas per kind that is ready (the lab no longer calls this: its picker uses images)
     thumbnails(size = 320) { return rigs.map((r) => renderRig(r, size, blank(size))); },
+    // one ready kind alone (kind index or name), transparent, square; null when that kind is not ready
+    thumbnail(kind, size = 360) {
+      const i = typeof kind === 'string' ? KINDS.indexOf(kind) : kind;
+      const rig = Number.isInteger(i) ? rigAt[i] : null;
+      return rig ? renderRig(rig, size, blank(size)) : null;
+    },
+    // R22.10: kinds on demand. ensureKind resolves true when the kind is built and compiled, false on failure; never rejects.
+    ensureKind,
+    kindState(i) { return kstate[i] ? kstate[i].s : 'idle'; },
+    kindProgress(i) { return kstate[i] ? kstate[i].p : 0; },
     // the current kind alone, transparent, square
     snapshot(size = 1024) { return renderRig(R, size, blank(size)); },
     dispose,

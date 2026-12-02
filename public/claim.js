@@ -1,6 +1,6 @@
 // Bot-o-Lantern claim outputs: avatar PNG, cover card PNG, share/embed/verify URLs, check code fetch, clipboard.
 // No three.js here. The 3D snapshot comes from workshop.js (`ws.snapshot(size)` returns a canvas).
-import { encode, isCheckCode, validSerial } from './bots.js?v=5';
+import { encode, isCheckCode, validSerial } from './bots.js?v=8';
 
 const FONT = '"Archivo","Noto Sans TC",system-ui,sans-serif';
 const MONO = 'ui-monospace,"SF Mono",Menlo,Consolas,monospace';

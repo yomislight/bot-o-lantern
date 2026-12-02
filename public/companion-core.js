@@ -124,6 +124,19 @@ export const feedPet = (p) => (canFeed(p) ? { ...p, fullness: Math.min(PET_MAX, 
 export const patPet = (p) => ({ ...p, mood: Math.min(PET_MAX, pet01(p.mood) + PAT_GAIN) });
 export const trickPet = (p) => ({ ...p, mood: Math.min(PET_MAX, pet01(p.mood) + TRICK_GAIN) });
 
+// The press order of the tricks (R25.15): ghost first, then spark, spin, glow, startle, then round again, so five presses show them all.
+export const TRICK_ORDER = Object.freeze(['ghost', 'spark', 'spin', 'glow', 'startle']);
+// The trick after `last` in TRICK_ORDER (the first one when `last` is empty or unknown), leaving out the names in `skip`
+// (the ghost trick while the user has Ghost Vision on). Never `last` while at least two tricks are left.
+export function nextTrick(last = '', skip = []) {
+  const n = TRICK_ORDER.length, from = TRICK_ORDER.indexOf(last);
+  for (let step = 1; step <= n; step++) {
+    const name = TRICK_ORDER[(from + step + n) % n]; // from = -1 starts at index 0
+    if (!skip.includes(name)) return name;
+  }
+  return TRICK_ORDER[0];
+}
+
 // One of TRICKS that is not `last` (anything that is not a trick name, such as '' at the start, excludes nothing). `rnd` returns [0, 1).
 export function pickTrick(rnd, last = '') {
   const pool = TRICKS.filter((x) => x !== last);

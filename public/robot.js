@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { t, bot, applyLang, getLang } from './i18n.js?v=18';
+import { t, bot, applyLang, getLang } from './i18n.js?v=21';
 
 const V3 = THREE.Vector3;
 const PLAY = document.body.dataset.mode === 'play';

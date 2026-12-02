@@ -1,9 +1,9 @@
 // Bot-o-Lantern showcase: scroll progress drives one pinned workshop.js scene (camera, lights, bot state).
-// Chapters: 0 hero (lights come on one by one), 1 meet the specimens, 2 make it yours (wake + costumes and finishes),
+// Chapters: 0 hero (lights come on one by one), 1 meet the specimens (seven kinds, one for every night), 2 make it yours (wake + costumes and finishes),
 // 3 dissect, 4 take it home, 5 rarity, outro. Each character stays whole: no part swapping.
-import { t, applyLang } from './i18n.js?v=18';
-import { createWorkshop } from './workshop.js?v=20';
-import { DEFAULT, COSTUMES, makeEye, applyCostume } from './bots.js?v=5';
+import { t, applyLang } from './i18n.js?v=21';
+import { createWorkshop } from './workshop.js?v=29';
+import { KINDS, DEFAULT, COSTUMES, makeEye, applyCostume } from './bots.js?v=8';
 
 const $ = (s, r = document) => r.querySelector(s);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -30,14 +30,28 @@ const LOOKS = [
 const mDesk = $('#mDesk'), mStream = $('#mStream');
 
 let ws = null, tops = [], ranges = [], outroTop = 0, maxScroll = 1;
+let wantKind = 0; // the kind chapter 01 wants on stage right now (0 elsewhere)
+const kindLoad = $('#kindLoad'), kindLoadTxt = $('#kindLoadTxt');
+// Slim bar (R22.10.3): visible only while the kind the scroll position wants is still loading; prefetches show nothing.
+function updateKindLoad() {
+  if (!ws) return;
+  if (ws.kindState(wantKind) === 'loading') {
+    kindLoadTxt.textContent = t('pick.loading').replace('{kind}', t('build.kind.' + KINDS[wantKind]));
+    kindLoad.style.setProperty('--p', String(ws.kindProgress(wantKind)));
+    kindLoad.hidden = false;
+  } else kindLoad.hidden = true;
+}
 let xrayUser = null; // null = automatic, boolean = the visitor pressed the toggle
 let mock = 'desk', lastKey = '', q = 0;
+const wall = $('#wall');
+let wallTop = 0, wallBottom = 0, wallHidden = false; // absolute page positions of the bot wall (R23), and whether the bot is paused behind it
 
 function measure() {
   const y = scrollY;
   tops = chaps.map((c) => c.getBoundingClientRect().top + y);
   ranges = chaps.map((c) => Math.max(1, c.offsetHeight - $('.chap-in', c).offsetHeight));
   outroTop = outro.getBoundingClientRect().top + y;
+  if (wall) { const r = wall.getBoundingClientRect(); wallTop = r.top + y; wallBottom = r.bottom + y; }
   maxScroll = Math.max(1, document.documentElement.scrollHeight - innerHeight);
 }
 
@@ -50,6 +64,9 @@ function sw(p, a, b) {
 }
 
 // Desktop: the bot stands opposite the copy. Narrow: bot in the top half, copy in the bottom half.
+// Chapter 01 camera tables, one entry per kind in KINDS order: base azimuth, and the pull-back that equalises visual height.
+const AZ1 = [-0.4, 0.15, -0.15, 0.2, -0.25, 0.1, -0.2];
+const PULL1 = [1, 1.4, 1.22, 1.3, 1.2, 1.3, 1.25];
 function viewGoal(act, P, narrow) {
   const cx = narrow ? 0.5 : SIDE[act] === 'l' ? 0.68 : 0.32;
   const cy = narrow ? 0.3 : 0.5;
@@ -57,12 +74,13 @@ function viewGoal(act, P, narrow) {
   const p = act <= 5 ? P[act] : 0;
   switch (act) {
     case 0: return { az: 0.15 * (1 - p), el: 0.1, zoom: R(lerp(1.35, 1.1, p), lerp(1.25, 1.0, p)), cx, cy };
-    case 1: { // the camera visits each specimen in turn, drifting a little around it
-      const s = p < 0.34 ? 0 : p < 0.67 ? 1 : 2;
-      const loc = clamp((p - [0, 0.34, 0.67][s]) / 0.33, 0, 1);
-      // ghost and bat read larger than the pumpkin at the same zoom, so pull back to equal visual height (desktop)
-      const fit = narrow ? 1 : [1, 1.4, 1.22][s];
-      return { az: [-0.4, 0.15, -0.15][s] + lerp(-0.3, 0.3, loc), el: 0.12, zoom: (R(1.15, 1.0) - 0.06 * Math.sin(loc * Math.PI)) * fit, cx, cy };
+    case 1: { // the camera visits each of the seven specimens in turn (weekday order), drifting a little around it
+      const n = KINDS.length, s = Math.min(n - 1, Math.floor(p * n));
+      const loc = clamp(p * n - s, 0, 1);
+      // ghost and bat read larger than the pumpkin at the same zoom, so pull back to equal visual height (desktop).
+      // The four R22 kinds (mummy, cat, skeleton, zombie) are first estimates, tuned on a screen (task 1j-15).
+      const fit = narrow ? 1 : PULL1[s];
+      return { az: AZ1[s] + lerp(-0.3, 0.3, loc), el: 0.12, zoom: (R(1.15, 1.0) - 0.06 * Math.sin(loc * Math.PI)) * fit, cx, cy };
     }
     case 2: return narrow
       ? { az: lerp(0.35, -0.1, p), el: 0.08, zoom: 1.55, cx, cy: 0.27 } // the copy card is tall here: the whole bot stays in the strip above it
@@ -96,10 +114,13 @@ function sync() {
   document.body.style.setProperty('--lit', smooth(0.1, 1, h).toFixed(3));
   document.body.style.setProperty('--sp', clamp(y / maxScroll, 0, 1).toFixed(4));
 
-  // 01: each specimen is a whole character: pumpkin, ghost, bat.
+  // 01: each specimen is a whole character, seven in weekday order (KINDS). The kind on stage loads on demand (workshop.js keeps the
+  // previous bot until it is ready) and the next one is fetched while this one is shown (not all at once, R22.10.5).
   // 02: the pumpkin cycles its three costumes (with eyes and finish). 05 and the closing: gold finish.
   let kind = 0, pal = 0;
-  if (act === 1) { const p = P[1]; kind = p < 0.34 ? 0 : p < 0.67 ? 1 : 2; }
+  if (act === 1) { const p = P[1]; kind = Math.min(KINDS.length - 1, Math.floor(p * KINDS.length)); }
+  wantKind = kind;
+  if (act === 1 && kind + 1 < KINDS.length && ws.kindState(kind + 1) === 'idle' && !navigator.connection?.saveData) ws.ensureKind(kind + 1);
   if (act === 2) { const p = P[2]; pal = p < 0.38 ? 0 : p < 0.7 ? 1 : 2; }
   const look = LOOKS[pal];
   let rec;
@@ -108,6 +129,7 @@ function sync() {
   else rec = { ...DEFAULT, kind, eye: LOOKS[0].eye, finish: 0 };
   const key = [rec.kind, rec.eye, rec.finish, rec.head, rec.face, rec.neck, rec.hand, rec.back].join(':');
   if (key !== lastKey) { lastKey = key; ws.setRecipe(rec, { animate: true }); }
+  updateKindLoad();
   rows.forEach((li, i) => li.classList.toggle('on', act === 1 && i === kind));
   finRows.forEach((li, i) => li.classList.toggle('on', act === 2 && i === pal));
 
@@ -141,8 +163,20 @@ function sync() {
   // The lever and back coil stand on the right of the bot. In chapter 01 the copy is on the right, so they shrink away there.
   ws.setView({ ...viewGoal(act, P, narrow), pr: act === 1 && !narrow ? 0 : 1 });
 
+  // 06: the bot wall is plain 2D. The pinned bot fades out while it is on screen and comes back for the outro. `act` is not touched,
+  // so chapter 05's gold finish and camera are still there when the bot returns. Scroll-linked (no timer), so no reduced-motion branch.
+  let onWall = false;
+  if (wall) {
+    const wTop = wallTop - y, wBot = wallBottom - y;
+    const k = clamp(smooth(vh * 0.85, vh * 0.25, wTop), 0, 1) * (1 - clamp(smooth(vh * 0.9, vh * 0.3, wBot), 0, 1));
+    document.body.style.setProperty('--wall', k.toFixed(3));
+    const hide = k >= 0.98;
+    if (hide !== wallHidden) { wallHidden = hide; ws.setPaused(hide); } // nothing of the bot shows: stop rendering it
+    onWall = y >= wallTop - vh * 0.5 && y < outroTop - vh * 0.5;
+  }
+
   // rails
-  const cur = Math.min(act, 5);
+  const cur = onWall ? 6 : Math.min(act, 5);
   document.querySelectorAll('#rail button').forEach((b, i) => { if (i === cur) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
   $('#progNo').textContent = String(cur).padStart(2, '0');
 }
@@ -168,6 +202,18 @@ function buildRail() {
     b.addEventListener('click', () => scrollTo({ top: tops[i] + ranges[i] * ANCHOR[i], behavior: rmq.matches ? 'auto' : 'smooth' }));
     rail.append(b);
   });
+  // the bot wall is the seventh rail entry, 06 (it is not a pinned chapter, so it has no entry in chaps)
+  if (wall) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.i18nAria = 'wall.c';
+    const dot = document.createElement('i');
+    const no = document.createElement('span');
+    no.textContent = '06';
+    b.append(dot, no);
+    b.addEventListener('click', () => scrollTo({ top: Math.max(0, wallTop - 70), behavior: rmq.matches ? 'auto' : 'smooth' }));
+    rail.append(b);
+  }
 }
 
 async function boot() {
@@ -176,12 +222,13 @@ async function boot() {
   measure();
   document.addEventListener('langchange', renderState);
   try {
-    ws = await createWorkshop($('#stage'), { onProgress: (p) => loader.style.setProperty('--p', p), interactive: false, stitchIntro: false, rig: true });
+    ws = await createWorkshop($('#stage'), { onProgress: (p) => loader.style.setProperty('--p', p), interactive: false, stitchIntro: false, rig: true, kinds: [0] }); // the pumpkin only; chapter 01 fetches the rest as it reaches them
   } catch (err) {
     console.error(err);
     loader.querySelector('.label').textContent = t('lab.err');
     return;
   }
+  ['kindloading', 'kindprogress', 'kindready', 'kindfail'].forEach((n) => ws.events.addEventListener(n, updateKindLoad));
   ws.setLabels($('#dxLayer'));
   ws.setLab({ lamp: 0, key: 0, coil: 0, ring: 0, rim: 0, fill: 0, hemi: 0, env: 0 });
   ws.events.addEventListener('wake', req);

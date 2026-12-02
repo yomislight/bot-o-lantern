@@ -63,3 +63,13 @@ Appended; earlier entries unchanged.
 Appended; earlier entries unchanged.
 
 - **`tools/asset-pipeline/split_bot.py`** now makes a head-only split: `part_head` and `part_body`. Arms, held items and wings stay in the body. The script change was written by Kiro (kiro-cli, claude-sonnet-5.5) after the old neck-plane cut sliced through the ghost's shoulders and the bat's wings. Claude Code re-ran it headless on `ghost_jelly_trellis.glb` and `bat_jelly_trellis.glb`. Output: `public/models/parts/ghost.glb`, `bat.glb`. `pumpkin.glb` is unchanged.
+
+## Dated entry: 2026-12-01 night (seven kinds and the bot wall, Kiro)
+
+Appended; earlier entries unchanged.
+
+- **Four new kinds: mummy, cat, skeleton, zombie.** Concept images made with **FLUX.1-schnell** (Apache-2.0) from our own prompts (`tools/asset-pipeline/source/{mummy,cat,skeleton,zombie}_jelly_concept.png`). Image-to-3D with **TRELLIS.2** (MIT) via Hugging Face (`tools/asset-pipeline/source/{mummy,cat,skeleton,zombie}_jelly_trellis.glb`). Both steps were run by Claude Code.
+- **Split.** `tools/asset-pipeline/split_bot.py` was changed by Kiro (kiro-cli, claude-sonnet-5.5) to accept the four new kind names and to read `TRI_BUDGET`, `DRACO` and `MAX_MB` from the environment, and later to add the switch `SKIP_CUT_EXTRAS` (rules for the pieces above the head cut, found by Claude Code on the mummy and the zombie). Claude Code ran it headless on the raw TRELLIS.2 output. Output: `public/models/parts/mummy.glb`, `cat.glb`, `skeleton.glb`, `zombie.glb` (Draco, one GLB per kind, 1.4 to 2.0 MB each). The commands are recorded in the script header.
+- **Six new props** (pith helmet, pirate hat, eyepatch, chef hat, spatula, fish): procedural three.js geometry written by Kiro in `public/wardrobe.js`. No image, model or texture file was used. Placement numbers were tuned by Claude Code from screenshots.
+- **Seven-kind recipe, build code version 4, picker and landing changes**: written by Kiro, checked by Claude Code (tests and a browser pass).
+- **Bot wall images** (`public/img/wall/*.webp`, 35 tiles) **and picker images** (`public/img/kind/*.webp`, 7 images): rendered from the project's own workshop renderer by the dev page `tools/wall/render.html` (written by Kiro, run by Claude Code) and converted to WebP. They contain only our own characters; no third-party image is used in them.

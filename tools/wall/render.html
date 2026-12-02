@@ -1,0 +1,133 @@
+<!doctype html>
+<!-- Bot-o-Lantern tile renderer (R23.4, design 23.3). DEV ONLY: not under public/, not deployed, not linked from anywhere.
+     Renders the 35 wall serials (wallSerials()) and the 7 bare picker images through the real workshop renderer and POSTs
+     each PNG data URL as the request body to /save?name=<name>:
+       name = the serial for a wall tile ("1234"), "kind-<kind>" for a picker image ("kind-mummy").
+     The dev server (Claude Code) maps / to public/ and /tools/wall/ to tools/wall/, writes the PNGs and converts them to webp
+     (wall tiles 320 px into public/img/wall/<serial>.webp, picker images 360 px into public/img/kind/<kind>.webp).
+     Query: ?only=wall | kinds | <serial>   ?size=320 (tile size, default 320)   ?settle=450 (ms to let the eyes ease to awake)
+     When it is done: window.__wallDone === true and window.__wallSummary = { ok, saved: [...], failed: [...], skipped: [...] }. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<title>Bot-o-Lantern tile renderer</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+  body{margin:16px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;background:#120a1c;color:#f2ece0}
+  h1{margin:0 0 6px;font-size:16px}
+  p{margin:4px 0}
+  progress{width:360px;height:10px}
+  #stage{position:fixed;right:12px;top:12px;width:240px;height:240px;border:1px solid #3a2c54;pointer-events:none}
+  #gallery{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0;max-width:calc(100vw - 280px)}
+  #gallery figure{margin:0;width:72px;text-align:center;font-size:10px;color:#a79bc0}
+  #gallery img{display:block;width:72px;height:72px;background:repeating-conic-gradient(#2a1c44 0 25%,#1c1230 0 50%) 0 0 / 12px 12px}
+  #log{margin:8px 0 0;padding-left:18px;max-height:240px;overflow:auto;color:#a79bc0}
+  .bad{color:#ff7a7a}
+</style>
+</head>
+<body>
+<h1>Tile renderer (dev only)</h1>
+<p id="status">starting...</p>
+<p><progress id="bar" max="1" value="0"></progress> <span id="count"></span></p>
+<div id="gallery"></div>
+<ol id="log"></ol>
+<div id="stage" aria-hidden="true"></div>
+
+<script type="module">
+import { KINDS, DEFAULT, traits, wallSerials, pad4 } from '/bots.js?v=8';
+import { createWorkshop } from '/workshop.js?v=29';
+
+const $ = (s) => document.querySelector(s);
+const q = new URLSearchParams(location.search);
+const only = q.get('only') || 'all';
+const SIZE = Math.min(1024, Math.max(64, Number(q.get('size')) || 320));
+const KIND_SIZE = 360;
+const SETTLE = Math.max(0, Number(q.get('settle') ?? 450));
+const NAME_OK = /^(\d{1,4}|kind-[a-z]+)$/;
+const summary = { ok: false, saved: [], failed: [], skipped: [] };
+window.__wallDone = false;
+window.__wallSummary = summary;
+
+const say = (msg) => { $('#status').textContent = msg; };
+const note = (msg, bad = false) => {
+  const li = document.createElement('li');
+  li.textContent = msg; if (bad) li.className = 'bad';
+  $('#log').append(li); li.scrollIntoView({ block: 'end' });
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// rAF does not fire in a hidden tab, so every frame wait has a timer fallback
+const frame = () => new Promise((r) => { const to = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(to); r(); }); });
+
+// POST one PNG data URL as the request body. One retry; false when it still fails.
+async function save(name, dataUrl) {
+  if (!NAME_OK.test(name)) { note('refused name ' + name, true); return false; }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch('/save?name=' + encodeURIComponent(name), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: dataUrl });
+      if (r.ok) return true;
+      note(`save ${name}: HTTP ${r.status}`, true);
+    } catch (err) { note(`save ${name}: ${err.message}`, true); }
+  }
+  return false;
+}
+
+// The work list: wall tiles first (grouped by kind, so each kind loads once), then the picker images.
+const wall = wallSerials();
+const jobs = [];
+if (only === 'all' || only === 'wall') for (const s of wall) jobs.push({ type: 'tile', serial: s, kind: traits(s).kind, name: String(s) });
+if (/^\d{1,4}$/.test(only)) jobs.push({ type: 'tile', serial: Number(only), kind: traits(Number(only)).kind, name: String(Number(only)) });
+if (only === 'all' || only === 'kinds') KINDS.forEach((k, i) => jobs.push({ type: 'kind', kind: i, name: 'kind-' + k }));
+jobs.sort((a, b) => (a.type === b.type ? a.kind - b.kind : a.type === 'tile' ? -1 : 1));
+$('#count').textContent = `0 / ${jobs.length}`;
+
+let ws;
+try {
+  say('loading the workshop...');
+  ws = await createWorkshop($('#stage'), { embed: true, theme: 'lab', interactive: false, stitchIntro: false, kinds: [jobs.length ? jobs[0].kind : 0] });
+} catch (err) {
+  note('workshop failed: ' + err.message, true);
+  say('failed');
+  window.__wallDone = true;
+  throw err;
+}
+
+let done = 0;
+for (const job of jobs) {
+  const label = job.type === 'tile' ? `#${pad4(job.serial)} (${KINDS[job.kind]})` : `picker ${KINDS[job.kind]}`;
+  say(`rendering ${label}`);
+  if (!(await ws.ensureKind(job.kind))) { // a kind whose file is missing is skipped, not fatal (R22.10.6)
+    summary.failed.push(job.name); note(`${label}: kind not available, skipped`, true);
+  } else {
+    const rec = job.type === 'tile' ? traits(job.serial) : { ...DEFAULT, kind: job.kind };
+    ws.setRecipe(rec, { animate: false });
+    ws.wakeNow(); // eyes lit; the shader eases to the awake level over a few frames
+    await frame(); await frame();
+    await sleep(SETTLE);
+    ws.renderNow();
+    const canvas = ws.snapshot(job.type === 'tile' ? SIZE : KIND_SIZE); // the bot alone, transparent, at rest, what is worn included
+    const url = canvas.toDataURL('image/png');
+    if (await save(job.name, url)) {
+      summary.saved.push(job.name);
+      const fig = document.createElement('figure'), img = document.createElement('img'), cap = document.createElement('span');
+      img.src = url; img.alt = label; cap.textContent = job.name;
+      fig.append(img, cap); $('#gallery').append(fig);
+    } else { summary.failed.push(job.name); note(`${label}: could not save, stopping`, true); break; }
+  }
+  done++;
+  $('#bar').value = done / jobs.length;
+  $('#count').textContent = `${done} / ${jobs.length}`;
+}
+summary.ok = summary.failed.length === 0 && summary.saved.length === jobs.length;
+say(summary.ok ? `done: ${summary.saved.length} images saved` : `finished with problems: ${summary.saved.length} saved, ${summary.failed.length} failed`);
+note(JSON.stringify(summary));
+document.title = summary.ok ? 'done' : 'done (problems)';
+window.__wallDone = true; // the summary is in window.__wallSummary
+</script>
+</body>
+</html>

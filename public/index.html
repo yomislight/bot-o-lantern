@@ -12,7 +12,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='14' y='3' width='4' height='7' fill='%238cff3a'/%3E%3Cellipse cx='16' cy='19' rx='14' ry='11' fill='%23ff7a1a'/%3E%3Cpath d='M9 15l4 0-2 4zM19 15l4 0-2 4zM10 23q6 4 12 0' fill='%23120a1c' stroke='%23120a1c' stroke-width='1.5'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css?v=36">
 <link rel="stylesheet" href="dissect.css?v=1">
-<link rel="stylesheet" href="landing.css?v=4">
+<link rel="stylesheet" href="landing.css?v=6">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -25,6 +25,7 @@
 <div id="stage" role="img" data-i18n-aria="land.stage"></div>
 <div class="dx-layer" id="dxLayer" aria-hidden="true"></div>
 <div class="loader" id="loader"><span class="label">Bot-o-Lantern</span><i id="loadBar"></i></div>
+<div class="kind-load" id="kindLoad" hidden aria-hidden="true"><span id="kindLoadTxt"></span><i></i></div>
 
 <header class="top">
   <a class="mark" href="#c0">Bot<i></i>o<i></i>Lantern</a>
@@ -35,7 +36,7 @@
 </header>
 
 <nav class="rail" id="rail" data-i18n-aria="land.nav"></nav>
-<div class="prog" aria-hidden="true"><span id="progNo">00</span><i><b></b></i><span>05</span></div>
+<div class="prog" aria-hidden="true"><span id="progNo">00</span><i><b></b></i><span>06</span></div>
 
 <main>
   <section class="chap" id="c0" data-n="0" data-side="l" data-rail="land.c0" style="--len:230">
@@ -53,17 +54,22 @@
     </div>
   </section>
 
-  <section class="chap" id="c1" data-n="1" data-side="r" data-rail="land.c1" style="--len:250">
+  <section class="chap" id="c1" data-n="1" data-side="r" data-rail="land.c1" style="--len:600">
     <div class="chap-in">
       <span class="num" aria-hidden="true">01</span>
       <div class="copy">
         <p class="label"><span class="no">01</span><i class="rule"></i><span data-i18n="land.c1"></span></p>
         <h2 class="ch-title" data-i18n-html="land.1.t"></h2>
         <p class="ch-body" data-i18n="land.1.b"></p>
+        <!-- seven kinds in weekday order (R22.11); landing.js marks the one on stage with .on -->
         <ol class="rows" id="headRows">
-          <li><span class="r-no">01</span><span><b class="sp-n" data-i18n="build.kind.pumpkin"></b><em class="sp-t" data-i18n="land.sp.pumpkin"></em></span></li>
-          <li><span class="r-no">02</span><span><b class="sp-n" data-i18n="build.kind.ghost"></b><em class="sp-t" data-i18n="land.sp.ghost"></em></span></li>
-          <li><span class="r-no">03</span><span><b class="sp-n" data-i18n="build.kind.bat"></b><em class="sp-t" data-i18n="land.sp.bat"></em></span></li>
+          <li><span class="r-no">01</span><span><b class="sp-n"><span data-i18n="wall.day.0"></span> &middot; <span class="sp-nick" data-i18n="kind.nick.pumpkin"></span> <small class="sp-kind" data-i18n="build.kind.pumpkin"></small></b><em class="sp-t" data-i18n="land.sp.pumpkin"></em></span></li>
+          <li><span class="r-no">02</span><span><b class="sp-n"><span data-i18n="wall.day.1"></span> &middot; <span class="sp-nick" data-i18n="kind.nick.ghost"></span> <small class="sp-kind" data-i18n="build.kind.ghost"></small></b><em class="sp-t" data-i18n="land.sp.ghost"></em></span></li>
+          <li><span class="r-no">03</span><span><b class="sp-n"><span data-i18n="wall.day.2"></span> &middot; <span class="sp-nick" data-i18n="kind.nick.bat"></span> <small class="sp-kind" data-i18n="build.kind.bat"></small></b><em class="sp-t" data-i18n="land.sp.bat"></em></span></li>
+          <li><span class="r-no">04</span><span><b class="sp-n"><span data-i18n="wall.day.3"></span> &middot; <span class="sp-nick" data-i18n="kind.nick.mummy"></span> <small class="sp-kind" data-i18n="build.kind.mummy"></small></b><em class="sp-t" data-i18n="land.sp.mummy"></em></span></li>
+          <li><span class="r-no">05</span><span><b class="sp-n"><span data-i18n="wall.day.4"></span> &middot; <span class="sp-nick" data-i18n="kind.nick.cat"></span> <small class="sp-kind" data-i18n="build.kind.cat"></small></b><em class="sp-t" data-i18n="land.sp.cat"></em></span></li>
+          <li><span class="r-no">06</span><span><b class="sp-n"><span data-i18n="wall.day.5"></span> &middot; <span class="sp-nick" data-i18n="kind.nick.skeleton"></span> <small class="sp-kind" data-i18n="build.kind.skeleton"></small></b><em class="sp-t" data-i18n="land.sp.skeleton"></em></span></li>
+          <li><span class="r-no">07</span><span><b class="sp-n"><span data-i18n="wall.day.6"></span> &middot; <span class="sp-nick" data-i18n="kind.nick.zombie"></span> <small class="sp-kind" data-i18n="build.kind.zombie"></small></b><em class="sp-t" data-i18n="land.sp.zombie"></em></span></li>
         </ol>
       </div>
     </div>
@@ -135,6 +141,17 @@
     </div>
   </section>
 
+  <!-- 06: the bot wall (R23). A plain 2D section; the pinned bot fades out while it is on screen (landing.js). wall.js fills #wallCols. -->
+  <section class="wall" id="wall" aria-labelledby="wallT">
+    <div class="wall-in">
+      <p class="label"><span class="no">06</span><i class="rule"></i><span data-i18n="wall.c"></span></p>
+      <h2 class="ch-title" id="wallT" data-i18n-html="wall.t"></h2>
+      <p class="ch-body" data-i18n="wall.b"></p>
+      <div class="wall-bar"><button type="button" class="btn btn-line" id="wallShuffle" data-i18n-aria="wall.shuffle.aria"><span data-i18n="wall.shuffle"></span></button></div>
+      <div class="wall-cols" id="wallCols"></div>
+    </div>
+  </section>
+
   <section class="outro" id="c6" data-side="r">
     <div class="chap-in">
       <div class="copy">
@@ -149,6 +166,7 @@
   </section>
 </main>
 
-<script type="module" src="landing.js?v=15"></script>
+<script type="module" src="landing.js?v=24"></script>
+<script type="module" src="wall.js?v=4"></script>
 </body>
 </html>
