@@ -1,6 +1,6 @@
 # Run 1 diagnosis (commit c783853): peach shell, dead visor
 
-Method and limits. I could not run `git diff` or the page (no shell). I compared the current `public/robot.js` with the pre-Kiro build (`10000刀web/試做/robot.js`, same engine, `studio` preset) and computed the light colours by hand. I have not seen the owner's screenshots; the symptoms are taken from the task description. Numbers below are linear-RGB, which is what the shader multiplies.
+Method and limits. I could not run `git diff` or the page (no shell). I compared the current `public/robot.js` with the pre-Kiro build (`試做/robot.js` in the owner's pre-Kiro project folder, outside this repository, same engine, `studio` preset) and computed the light colours by hand. I have not seen the owner's screenshots; the symptoms are taken from the task description. Numbers below are linear-RGB, which is what the shader multiplies.
 
 ## Symptom 1: the white shell looks washed peach/orange
 

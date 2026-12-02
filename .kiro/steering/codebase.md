@@ -16,7 +16,7 @@ Line numbers in this file were re-checked against `robot.js` on 2026-11-30 (run 
 - **Camera choreography is data.** Each `[data-key]` section maps to a keyframe in `KF`. Scrolling blends two keyframes with smoothstep, then the camera eases toward the result. Few panels, big type, numbered labels (`01 ——— PART`), alternating dark and pale sections, circle-arrow buttons. This layout was rebuilt after a luxury car maker's site (design history v7).
 - **The robot is real.** 46 releasable parts, real internals, readouts tied to the animation state. Honest 3D beats decorative 3D. Halloween additions must keep this: every spooky element needs a job.
 - **Restraint.** One accent colour, small glow areas, short copy, no exclamation marks. Premium tone (design history v8).
-- Design history lives outside the repo: `10000刀web/AGENTS.md` (v6 image-to-3D shell + Blender internals, v7 layout, v8 copy/i18n/play page).
+- Design history lives outside the repo, in the owner's pre-Kiro project folder (`10000刀web/AGENTS.md`): (v6 image-to-3D shell + Blender internals, v7 layout, v8 copy/i18n/play page).
 
 ## 2. Files and entry points
 

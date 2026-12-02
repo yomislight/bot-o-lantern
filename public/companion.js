@@ -5,11 +5,11 @@
 //   pomodoro 25/5 (toggle): thinking while focusing, celebrate and an encouraging line at the end, a reminder after the break
 // &desk=1 is the macOS app (desktop/mac): a transparent page; the toolbar, menu, drag and hit rectangles live in companion-desk.js,
 // which is imported only in that mode. Without desk=1 nothing below changes.
-import { t, applyLang } from './i18n.js?v=23';
-import { createWorkshop } from './workshop.js?v=31';
+import { t, applyLang } from './i18n.js?v=24';
+import { createWorkshop } from './workshop.js?v=34';
 import { resolveBot, KINDS } from './bots.js?v=9';
 import { contextFor, pickIndex, speechKey } from './speech.js?v=1';
-import { IDLE_MS, NIGHT_GLOW, isNight, createPomodoro, fmtClock, deskSize } from './companion-core.js?v=5';
+import { IDLE_MS, NIGHT_GLOW, isNight, createPomodoro, fmtClock, deskSize, DESK_FEATHER_PX, DESK_CUT, DESK_KNEE } from './companion-core.js?v=7';
 
 const $ = (s) => document.querySelector(s);
 const q = new URLSearchParams(location.search);
@@ -116,7 +116,7 @@ function dispose() {
 }
 
 try {
-  ws = await createWorkshop($('#stage'), { embed: true, theme: 'lab', idleSleep: IDLE_MS / 1000, kinds: [recipe.kind] }); // one kind only (R22.10.1)
+  ws = await createWorkshop($('#stage'), { embed: true, theme: 'lab', idleSleep: IDLE_MS / 1000, kinds: [recipe.kind], desk: DESK ? { feather: DESK_FEATHER_PX, cut: DESK_CUT, knee: DESK_KNEE } : false }); // one kind only (R22.10.1); desk: the bloom knee and the last pass that keep the canvas free of a pale box (R28.1, R28.8)
   ws.setRecipe(recipe, { animate: false });
   ws.wakeNow();
   if (DESK) ws.setStage(false); // no contact shadow: the bot floats on the desktop (the props are already hidden by embed)
@@ -163,7 +163,7 @@ try {
   addEventListener('pagehide', dispose, { once: true });
   if (DESK) { // toolbar, menu, drag, hit rectangles and window.bolDesk; a failure here leaves the bot running without them
     try {
-      const { initDesk } = await import('./companion-desk.js?v=9');
+      const { initDesk } = await import('./companion-desk.js?v=11');
       desk = initDesk({ ws, canvas: cv, bubbleEl, mock: q.get('mock') === '1', size: q.get('size'), pomodoro: deskPomodoro, pomoPhase: () => pomo.phase, hideBubble, sayKey, log });
     } catch (err) { console.error(err); }
   }

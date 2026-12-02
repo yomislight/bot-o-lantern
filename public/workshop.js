@@ -18,7 +18,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { KINDS, STAGE, SLOTS, WARDROBE, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf, eyeLevelGain, itemId } from './bots.js?v=9';
-import { t } from './i18n.js?v=23';
+import { t } from './i18n.js?v=24';
+import { fitFrame } from './companion-core.js?v=7';
 import { createEmotion, POOL, ICONS } from './emotion.js?v=3';
 import { buildItem, preloadItems, itemReady as glbReady, idleStep, hasIdle, FIT, ANCHOR_K } from './wardrobe.js?v=5';
 
@@ -218,26 +219,51 @@ export async function createWorkshop(container, opts = {}) {
   // Bloom composer (emissive only, no MSAA, half-res blur on mobile) feeds mixPass in the final composer:
   //   bloomComposer: RenderPass (swapped materials) -> UnrealBloomPass          (stays in its own render target)
   //   composer:      RenderPass (normal) -> mixPass (adds bloom) -> OutputPass  (tone mapping + sRGB)
-  let composer = null, bloomComposer = null, bloomPass = null;
+  let composer = null, bloomComposer = null, bloomPass = null, deskPass = null;
   if (BLOOM_ON) {
     const small = matchMedia('(max-width: 900px)').matches;
     bloomComposer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
     bloomComposer.renderToScreen = false;
     bloomPass = new UnrealBloomPass(new THREE.Vector2(2, 2), BLOOM.strength, BLOOM.radius, BLOOM.threshold);
-    if (small) { const setSize = bloomPass.setSize.bind(bloomPass); bloomPass.setSize = (w, h) => setSize(Math.max(2, w >> 1), Math.max(2, h >> 1)); }
+    if (opts.desk) {
+      // Desktop pet (R28.8): the bloom works in CSS pixels, so the halo has the same size at device pixel ratio 1, 1.5 and 2 (it used to
+      // shrink as the ratio grew). The radius is 0 (level weights 1, .8, .6, .4, .2) and the two coarsest levels (1/16 and 1/32 of the
+      // size) get a black tint, so their wide, faint tail never reaches the canvas edge. Uniform and property writes only, once, at
+      // creation: no new program.
+      const setSize = bloomPass.setSize.bind(bloomPass);
+      bloomPass.setSize = (w, h) => { const pr = renderer.getPixelRatio() || 1; setSize(Math.max(2, Math.round(w / pr)), Math.max(2, Math.round(h / pr))); };
+      bloomPass.radius = 0;
+      const tints = [bloomPass.bloomTintColors, bloomPass.compositeMaterial?.uniforms?.bloomTintColors?.value];
+      tints.forEach((arr) => { if (Array.isArray(arr)) { arr[3]?.set(0, 0, 0); arr[4]?.set(0, 0, 0); } });
+    } else if (small) { const setSize = bloomPass.setSize.bind(bloomPass); bloomPass.setSize = (w, h) => setSize(Math.max(2, w >> 1), Math.max(2, h >> 1)); }
     bloomComposer.addPass(new RenderPass(null, null)); // scene and camera are set below
     bloomComposer.addPass(bloomPass);
     const mixPass = new ShaderPass(new THREE.ShaderMaterial({
-      uniforms: { baseTexture: { value: null }, bloomTexture: { value: bloomComposer.renderTarget2.texture } },
+      uniforms: { baseTexture: { value: null }, bloomTexture: { value: bloomComposer.renderTarget2.texture }, uDesk: { value: opts.desk ? 1 : 0 }, uKnee: { value: new THREE.Vector2(Number(opts.desk?.knee?.[0]) || 0.02, Number(opts.desk?.knee?.[1]) || 0.12) } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      // the canvas is transparent, so a halo over empty pixels must also raise alpha (premultiplied)
-      fragmentShader: 'uniform sampler2D baseTexture; uniform sampler2D bloomTexture; varying vec2 vUv; void main(){ vec4 b = texture2D(baseTexture, vUv); vec3 g = max(texture2D(bloomTexture, vUv).rgb, 0.0); gl_FragColor = vec4(b.rgb + g, max(b.a, min(1.0, max(g.r, max(g.g, g.b))))); }',
+      // the canvas is transparent, so a halo over empty pixels must also raise alpha (premultiplied). Desktop pet (uDesk 1, R28.8): a soft knee
+      // in linear light first scales the bloom by smoothstep(knee.x, knee.y, its brightest channel), so a faint tail becomes exactly 0 here,
+      // whatever the canvas size (the maths of deskKnee() in companion-core.js). uDesk 0 leaves the bloom as it was.
+      fragmentShader: 'uniform sampler2D baseTexture; uniform sampler2D bloomTexture; uniform float uDesk; uniform vec2 uKnee; varying vec2 vUv; void main(){ vec4 b = texture2D(baseTexture, vUv); vec3 g = max(texture2D(bloomTexture, vUv).rgb, 0.0); g *= mix(1.0, smoothstep(uKnee.x, uKnee.y, max(g.r, max(g.g, g.b))), uDesk); gl_FragColor = vec4(b.rgb + g, max(b.a, min(1.0, max(g.r, max(g.g, g.b))))); }',
     }), 'baseTexture');
     const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: small ? 2 : 4 });
     composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(null, null));
     composer.addPass(mixPass);
     composer.addPass(new OutputPass());
+    // Desktop pet only (opts.desk = { feather, cut, knee }, R28.1 and R28.8; the same numbers and maths as deskMask() and deskKnee() in
+    // companion-core.js): the desktop
+    // shows the canvas through its alpha, premultiplied. After tone mapping and sRGB the bloom's wide tail has RGB above its alpha, which
+    // adds light to the desktop all over the canvas and cuts off at its edges as a pale box. This last pass makes alpha at least the
+    // brightest channel, sets everything under the cut-off to exactly 0 and feathers the canvas edge, so the halo ends well inside.
+    if (opts.desk) {
+      deskPass = new ShaderPass(new THREE.ShaderMaterial({
+        uniforms: { tDiffuse: { value: null }, uSize: { value: new THREE.Vector2(1, 1) }, uFeather: { value: Number(opts.desk.feather) || 16 }, uCut: { value: Number(opts.desk.cut) || 0.02 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'uniform sampler2D tDiffuse; uniform vec2 uSize; uniform float uFeather, uCut; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); float m = max(c.a, max(c.r, max(c.g, c.b))); vec2 px = min(vUv, 1.0 - vUv) * uSize; float edge = uSize.x < 2.0 ? 1.0 : smoothstep(0.0, uFeather, min(px.x, px.y)); float keep = edge * smoothstep(uCut, uCut * 2.5, m); gl_FragColor = vec4(c.rgb * keep, m * keep); }',
+      }));
+      composer.addPass(deskPass);
+    }
   }
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
@@ -683,14 +709,18 @@ export async function createWorkshop(container, opts = {}) {
   function wornFit(rig, rec) {
     if (!rig.bareBox) return { ...rig.fit };
     const u = rig.bareBox.clone();
+    // `box` (R28.9, the embed page only): the same union, but an item may reach a little below the feet (a staff tip), by at most 10% of
+    // the bare height, so the embed frame can keep it inside. `cy`, `hh` and `hw` stay exactly as before for every other view.
+    const ub = rig.bareBox.clone(), lowest = rig.bareBox.min.y - 0.1 * (rig.bareBox.max.y - rig.bareBox.min.y);
     for (const s of SLOTS) {
       const w = rig.wear[s][rec[s]];
       if (!w || !w.box || w.box.max.y <= u.min.y) continue;
+      _wb.copy(w.box); _wb.min.y = Math.max(_wb.min.y, lowest); ub.union(_wb);
       _wb.copy(w.box); _wb.min.y = Math.max(_wb.min.y, rig.bareBox.min.y);
       u.union(_wb);
     }
     const sz = u.getSize(V3());
-    return { cy: (u.min.y + u.max.y) / 2, hh: Math.max(0.3, sz.y), hw: Math.max(0.3, Math.abs(u.min.x), Math.abs(u.max.x)) };
+    return { cy: (u.min.y + u.max.y) / 2, hh: Math.max(0.3, sz.y), hw: Math.max(0.3, Math.abs(u.min.x), Math.abs(u.max.x)), box: ub };
   }
 
   function buildRig(kd, idx) {
@@ -790,6 +820,7 @@ export async function createWorkshop(container, opts = {}) {
   const pops = []; // wardrobe item pops: { obj, t }
   let time = 0, phase = 0, raf = 0, alive = true, running = false, paused = false, lastActive = 0, camDirty = true;
   let yaw = 0, pitch = 0, stepK = 0, stepGoal = 0, popT = 1;
+  const STEP_Z = 0.42; // how far the bot steps toward the camera on the claim screen
   let hopY = 0, hopV = 0, landK = 0, flashT = 1, iconA = 0, iconShown = -1;
   let flashLen = 0.4, sparkT = 9; // seconds the flash lasts; seconds since the last sparkle() (9 = none running)
   // flash look. pulse() (lab Surprise me, the Trick's spark): the big purple pop, the same numbers as always. sparkle() (the desktop
@@ -845,6 +876,7 @@ export async function createWorkshop(container, opts = {}) {
     R = rigAt[idx];
     R.group.visible = true;
     Object.assign(fit, R.fit);
+    fit.box = R.bareBox ? R.bareBox.clone() : null; // R28.13: the bare box from the first moment the kind is shown; wornFit() replaces it when a worn slot changes
     if (!fitC.ready) { Object.assign(fitC, fit); fitC.ready = true; }
     applyMaterials();
     applyXray();
@@ -920,6 +952,7 @@ export async function createWorkshop(container, opts = {}) {
 
   // ---------- layout and camera ----------
   let insetBottom = 0, insetRight = 0, W = 1, H = 1;
+  let topClaim = 0, claimVO = false; // claim sheet on a narrow screen: the lowest pixel of the page's top bar (0 = not used), and whether the view offset below is set
   const LY = { aspect: 1, tanH: 0.25, topInset: 72, lx: 1.25 };
   let oAz = 0, oEl = 0.12, oZ = 1, oAzg = 0, oElg = 0.12, oZg = 1; // orbit: drawn and goal
   function layout() {
@@ -931,6 +964,7 @@ export async function createWorkshop(container, opts = {}) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
     renderer.setSize(W, H, false);
     if (composer) { [composer, bloomComposer].forEach((c) => { c.setPixelRatio(renderer.getPixelRatio()); c.setSize(W, H); }); }
+    if (deskPass) deskPass.uniforms.uSize.value.set(W, H); // CSS pixels, for the edge feather
     camera.fov = narrow ? 34 : 28;
     camera.aspect = aspect;
     LY.aspect = aspect;
@@ -953,6 +987,35 @@ export async function createWorkshop(container, opts = {}) {
     camDirty = false;
     if (view) { applyView(); return; }
     const { tanH, aspect, topInset, lx } = LY;
+    // R28.10: the claim sheet on a narrow screen. The old fit left 56 px at the top and ignored that the bot steps forward (bigger) and
+    // that a reaction chip floats above its head, so the hat ran under the page's top bar. Now the box (shifted by the step, plus 20% of
+    // its height above the head for the chip) is fitted into the free window between the top bar and the sheet, with a 4% margin,
+    // and a view offset moves that window to the middle of the picture. The wide claim layout (side card) does not come here.
+    const claimM = !embed && stepGoal === 1 && insetBottom > 0 && topClaim > 0 && fit.box;
+    if (claimVO && !claimM) { // leaving it: back to what layout() would set
+      claimVO = false;
+      if (insetRight > 0) camera.setViewOffset(W, H, insetRight * 0.5, 0, W, H); else camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+    }
+    if (claimM) {
+      const b = fit.box, Hr = Math.max(H * 0.25, H - insetBottom - topClaim);
+      const f = fitFrame([b.min.x, b.min.y, b.min.z + STEP_Z], [b.max.x, b.max.y + 0.2 * fit.hh, b.max.z + STEP_Z], { tanH: (tanH * Hr) / H, aspect: W / Hr, el: oEl, az: oAz, margin: 0.04 });
+      const d = f.dist * oZ, c = Math.cos(oEl);
+      camera.position.set(Math.sin(oAz) * c * d, f.ty + Math.sin(oEl) * d, Math.cos(oAz) * c * d);
+      camera.lookAt(0, f.ty, 0);
+      camera.setViewOffset(W, H, 0, (insetBottom - topClaim) / 2, W, H);
+      camera.updateProjectionMatrix();
+      claimVO = true;
+      return;
+    }
+    const embBox = embed ? fit.box || (R && R.bareBox) : null; // R28.13: a bare bot (nothing worn, recipe never changed) frames its bare box
+    if (embBox) { // R28.9: the embed frames the worn box itself (every corner, with perspective), 7% margin on each side
+      const b = embBox, f = fitFrame([b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z], { tanH, aspect, el: oEl, az: oAz });
+      const d = f.dist * oZ, c = Math.cos(oEl);
+      camera.position.set(Math.sin(oAz) * c * d, f.ty + Math.sin(oEl) * d, Math.cos(oAz) * c * d);
+      camera.lookAt(0, f.ty, 0);
+      return;
+    }
     const usable = Math.max(H * 0.4, H - insetBottom - topInset);
     const halfW = Math.max(fitC.hw, lx + 0.3); // keep lever and coils in frame
     let dist = Math.max((fitC.hh * 1.22 * H / usable) / (2 * tanH), (halfW * 1.1) / (tanH * aspect));
@@ -1444,7 +1507,7 @@ export async function createWorkshop(container, opts = {}) {
       // claim: bot steps forward, head pops up once and settles (reduced motion: snap)
       stepK = rm ? stepGoal : lerp(stepK, stepGoal, 1 - Math.exp(-dt * 4));
       if (Math.abs(stepK - stepGoal) < 0.002) stepK = stepGoal; else busy = true;
-      bot.position.z = 0.42 * stepK;
+      bot.position.z = STEP_Z * stepK;
       if (popT < 1) { popT = rm ? 1 : Math.min(1, popT + dt); busy = true; }
       const sl = R.slots;
       const bob = rm ? 0 : (0.5 + 0.5 * Math.sin(phase)) * MC[2];
@@ -1695,7 +1758,7 @@ export async function createWorkshop(container, opts = {}) {
   }
 
   layout();
-  if (W < 2) { W = Math.max(2, container.clientWidth || 800); H = Math.max(2, container.clientHeight || 600); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); composer?.setSize(W, H); }
+  if (W < 2) { W = Math.max(2, container.clientWidth || 800); H = Math.max(2, container.clientHeight || 600); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); composer?.setSize(W, H); deskPass?.uniforms.uSize.value.set(W, H); }
   rigs.forEach((r) => { r.group.visible = false; });
   switchRig(rigs[0].idx, false); // the first kind that loaded (normally opts.kinds[0])
   warm();
@@ -1775,9 +1838,11 @@ export async function createWorkshop(container, opts = {}) {
     itemReady(id) { return glbReady(id); },
     setRecipe,
     // draws one frame right now (layout, camera, render) without waiting for the rAF loop; used for the first frame of small
-    // windows and for hidden documents, where rAF never fires
-    renderNow() {
+    // windows and for hidden documents, where rAF never fires. snap = true also takes the worn-fit camera at once instead of easing
+    // to it (the embed page, R28.2: until the loop has run, the eased fit is still the bare bot's)
+    renderNow(snap = false) {
       if (!alive) return;
+      if (snap) { fitC.cy = fit.cy; fitC.hh = fit.hh; fitC.hw = fit.hw; }
       layout();
       placeCamera();
       if (W > 1 && H > 1) { if (composer) renderBloomed(0); else renderer.render(scene, camera); }
@@ -1788,7 +1853,7 @@ export async function createWorkshop(container, opts = {}) {
       const r3 = (v) => Math.round(v * 1000) / 1000;
       return {
         recipe: cur, kind: cur ? KINDS[cur.kind] : null, rigVisible: R ? R.group.visible : null, W, H, dpr: renderer.getPixelRatio(),
-        canvas: [cv.width, cv.height], fit: { cy: r3(fit.cy), hh: r3(fit.hh), hw: r3(fit.hw) }, fitC: { cy: r3(fitC.cy), hh: r3(fitC.hh), hw: r3(fitC.hw) },
+        canvas: [cv.width, cv.height], fit: { cy: r3(fit.cy), hh: r3(fit.hh), hw: r3(fit.hw) }, fitBox: fit.box ? [fit.box.min.toArray().map(r3), fit.box.max.toArray().map(r3)] : null, fitC: { cy: r3(fitC.cy), hh: r3(fitC.hh), hw: r3(fitC.hw) },
         camera: { pos: [r3(p.x), r3(p.y), r3(p.z)], dist: r3(d), fov: camera.fov, aspect: r3(camera.aspect), near: camera.near, far: camera.far },
         running, paused, hidden: document.hidden, bloom: !!composer, items: R ? SLOTS.map((s) => itemId(cur, s)) : [],
         kinds: KINDS.map((k, i) => `${k}:${kstate[i].s}`),
@@ -1800,7 +1865,9 @@ export async function createWorkshop(container, opts = {}) {
     setBottomInset(px) { insetBottom = Math.max(0, px | 0); camDirty = true; layout(); },
     setRightInset(px) { insetRight = Math.max(0, px | 0); camDirty = true; layout(); },
     // claim screen: the bot steps forward and its head pops up; false steps back
-    claim(on) { stepGoal = on ? 1 : 0; if (on) popT = 0; poke(); },
+    claim(on) { stepGoal = on ? 1 : 0; if (on) popT = 0; camDirty = true; poke(); },
+    // claim sheet on a narrow screen (R28.10): the lowest pixel of the page's top bar, in CSS px; the bot is fitted below it. 0 = off
+    setTopInset(px) { const v = Math.max(0, Math.round(+px) || 0); if (v === topClaim) return; topClaim = v; camDirty = true; poke(); },
     // share and embed views: skip the power-on sequence
     wakeNow() { awake = true; poke(); },
     sleepNow() { if (!seq) { awake = false; poke(); } },

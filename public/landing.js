@@ -1,8 +1,8 @@
 // Bot-o-Lantern showcase: scroll progress drives one pinned workshop.js scene (camera, lights, bot state).
 // Chapters: 0 hero (lights come on one by one), 1 meet the specimens (seven kinds, one for every night), 2 make it yours (wake + costumes and finishes),
 // 3 dissect, 4 take it home, 5 rarity, outro. Each character stays whole: no part swapping.
-import { t, applyLang } from './i18n.js?v=23';
-import { createWorkshop } from './workshop.js?v=31';
+import { t, applyLang } from './i18n.js?v=24';
+import { createWorkshop } from './workshop.js?v=34';
 import { KINDS, DEFAULT, COSTUMES, makeEye, applyCostume } from './bots.js?v=9';
 
 const $ = (s, r = document) => r.querySelector(s);

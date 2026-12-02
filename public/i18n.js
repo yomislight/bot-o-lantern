@@ -299,7 +299,11 @@ const BOL = [
   ['desk.quit', '結束', 'Quit'],
   ['desk.open', '在 Mac App 開啟', 'Open in Mac app'],
   ['desk.open.aria', '在 Mac App 開啟這隻機器人', 'Open this bot in the Mac app'],
-  ['desk.hint', '需要 Mac App，安裝方式見專案的 README。', 'Needs the Mac app. See the README in the repository.'],
+  ['desk.hint', '需要免費的 Bot-o-Lantern Mac App。', 'Needs the free Bot-o-Lantern Mac app.'],
+  // R28.3: the link to the app's download page (shown only when MAC_APP_URL is set), and the line under the button when the link opened nothing
+  ['desk.get', '下載 Mac App', 'Get the Mac app'],
+  ['desk.miss', '沒有反應？先安裝 Mac App。', 'Nothing happened? Install the Mac app first.'],
+  ['claim.more', '更多帶走方式', 'More ways to take it'],
   // the desktop pet's own lines (feeding, petting, needs). Same rules as speech.*: no exclamation marks, one or two emoji at the end.
   ['pet.eat.1', '嗯，真好吃。🍬', 'Mmm, that was a good one. 🍬'],
   ['pet.eat.2', '喀滋喀滋，謝謝你。🍭', 'Crunch, crunch. Thank you. 🍭'],

@@ -1283,3 +1283,143 @@ test('R27.2: the embed copy button and its hint have copy in zh and en', () => {
   assert.ok(/HTML/.test(STR.zh['claim.embedHint']) && /HTML/.test(STR.en['claim.embedHint']), 'the hint says where the snippet goes');
   assert.ok(STR.en['claim.copy'].length <= 8 && [...STR.zh['claim.copy']].length <= 4, 'the label fits the button');
 });
+
+// ---------- R28: desktop pet canvas mask, one claim action ----------
+test('R28.1: deskMask keeps RGB under alpha, empties the faint haze and the canvas edge, and leaves an opaque pixel inside alone', () => {
+  const chan = fc.double({ min: 0, max: 2, noNaN: true });
+  const px = fc.record({ r: chan, g: chan, b: chan, a: fc.double({ min: 0, max: 1, noNaN: true }) });
+  const zero = { r: 0, g: 0, b: 0, a: 0 };
+  fc.assert(fc.property(px, fc.double({ min: -5, max: 400, noNaN: true }), (p, edge) => {
+    const o = companion.deskMask(p, edge);
+    const m = Math.max(p.a, p.r, p.g, p.b);
+    for (const k of ['r', 'g', 'b']) assert.ok(o[k] >= 0 && o[k] <= o.a + 1e-12, `${k} stays under alpha`);
+    assert.ok(o.a >= 0 && o.a <= m + 1e-12, 'the mask never adds light');
+    if (m <= companion.DESK_CUT) assert.deepEqual(o, zero, 'under the cut-off the pixel is exactly transparent');
+    if (edge <= 0) assert.deepEqual(o, zero, 'the canvas edge is exactly transparent');
+  }));
+  fc.assert(fc.property(px, fc.double({ min: 0, max: 100, noNaN: true }), fc.double({ min: 0, max: 100, noNaN: true }), (p, e1, e2) => {
+    const [lo, hi] = e1 <= e2 ? [e1, e2] : [e2, e1];
+    assert.ok(companion.deskMask(p, lo).a <= companion.deskMask(p, hi).a + 1e-12, 'a pixel is never fainter nearer the middle');
+  }));
+  assert.deepEqual(companion.deskMask({ r: 0.4, g: 0.3, b: 0.2, a: 1 }, 100), { r: 0.4, g: 0.3, b: 0.2, a: 1 }, 'an opaque pixel inside the canvas is unchanged');
+  const haze = companion.deskMask({ r: 0.5, g: 0.1, b: 0.1, a: 0.2 }, 100);
+  assert.equal(haze.a, 0.5, 'alpha rises to the brightest channel (premultiplied output)');
+  assert.deepEqual(companion.deskMask({ r: 0.01, g: 0.01, b: 0.01, a: 0.01 }, 100), zero, 'the bloom tail of a pale box is removed');
+  assert.ok(companion.DESK_FEATHER_PX > 0 && companion.DESK_CUT > 0 && companion.DESK_CUT < 0.1);
+});
+
+test('R28.3: the claim screen copy exists in zh and en, the Mac hint no longer points to a README, and the download link is still off', () => {
+  for (const lang of ['zh', 'en']) {
+    for (const k of ['desk.open', 'desk.open.aria', 'desk.hint', 'desk.get', 'desk.miss', 'claim.more', 'companion.btn']) {
+      assert.ok(typeof STR[lang][k] === 'string' && STR[lang][k].trim(), `${lang} ${k}`);
+    }
+    assert.ok(!/readme/i.test(STR[lang]['desk.hint']), `${lang} desk.hint does not mention the README`);
+    for (const k of ['desk.hint', 'desk.get', 'desk.miss', 'claim.more']) assert.ok(!/[!\uFF01]/.test(STR[lang][k]), `${lang} ${k} has an exclamation mark`);
+  }
+  assert.equal(STR.zh['desk.hint'], '需要免費的 Bot-o-Lantern Mac App。');
+  assert.equal(STR.en['desk.hint'], 'Needs the free Bot-o-Lantern Mac app.');
+  assert.equal(STR.zh['desk.miss'], '沒有反應？先安裝 Mac App。');
+  assert.equal(STR.en['desk.miss'], 'Nothing happened? Install the Mac app first.');
+  assert.equal(STR.zh['claim.more'], '更多帶走方式');
+  assert.equal(STR.en['claim.more'], 'More ways to take it');
+  assert.equal(companion.MAC_APP_URL, null, 'no download page yet: the link stays hidden');
+});
+
+// ---------- R28.8 to R28.10: desktop pet bloom knee, embed frame margin, claim sheet fit (round R28b) ----------
+test('R28.8: deskKnee is exactly 0 under the knee, never adds light, is the identity from the top of the knee, and never gets fainter as the bloom grows', () => {
+  const [lo, hi] = companion.DESK_KNEE;
+  assert.ok(lo > 0 && hi > lo && hi < 1, 'a soft knee: 0 < lo < hi < 1');
+  const chan = fc.double({ min: 0, max: 3, noNaN: true });
+  fc.assert(fc.property(fc.record({ r: chan, g: chan, b: chan }), (p) => {
+    const o = companion.deskKnee(p);
+    const m = Math.max(p.r, p.g, p.b);
+    for (const k of ['r', 'g', 'b']) assert.ok(o[k] >= 0 && o[k] <= p[k] + 1e-12, `${k} never exceeds the input`);
+    if (m <= lo) assert.deepEqual(o, { r: 0, g: 0, b: 0 }, 'under the knee the bloom is exactly 0');
+    if (m >= hi) assert.deepEqual(o, p, 'from the top of the knee the bloom is unchanged');
+  }));
+  fc.assert(fc.property(fc.record({ r: chan, g: chan, b: chan }), fc.double({ min: 0, max: 1, noNaN: true }), fc.double({ min: 0, max: 1, noNaN: true }), (p, s1, s2) => {
+    const [a, b] = s1 <= s2 ? [s1, s2] : [s2, s1];
+    const scale = (s) => ({ r: p.r * s, g: p.g * s, b: p.b * s });
+    const oa = companion.deskKnee(scale(a)), ob = companion.deskKnee(scale(b));
+    for (const k of ['r', 'g', 'b']) assert.ok(oa[k] <= ob[k] + 1e-12, `${k}: a brighter bloom is never fainter after the knee`);
+  }));
+  // no step: a tiny change of the input moves the output by about as much (the knee is continuous)
+  fc.assert(fc.property(fc.double({ min: 0, max: 0.4, noNaN: true }), (m) => {
+    const a = companion.deskKnee({ r: m, g: 0, b: 0 }).r, b = companion.deskKnee({ r: m + 1e-6, g: 0, b: 0 }).r;
+    assert.ok(Math.abs(b - a) < 1e-5, 'no step anywhere along the knee');
+  }));
+});
+
+test('R28.8: the desk bloom is set up in workshop.js with uniform and property writes only (radius 0, two coarse levels off, knee in the mix pass)', () => {
+  const src = readFileSync(new URL('../public/workshop.js', import.meta.url), 'utf8');
+  assert.ok(/bloomPass\.radius = 0;/.test(src), 'radius 0 in desk mode');
+  assert.ok(/arr\[3\]\?\.set\(0, 0, 0\); arr\[4\]\?\.set\(0, 0, 0\)/.test(src), 'the two coarsest levels get a black tint');
+  assert.ok(/uDesk: \{ value: opts\.desk \? 1 : 0 \}/.test(src), 'one program serves both: the knee is switched by a uniform');
+  assert.ok(/g \*= mix\(1\.0, smoothstep\(uKnee\.x, uKnee\.y, max\(g\.r, max\(g\.g, g\.b\)\)\), uDesk\)/.test(src), 'the knee runs on the linear bloom before OutputPass');
+  assert.ok(/w \/ pr/.test(src) && /h \/ pr/.test(src), 'the desk bloom is sized in CSS pixels, so the halo does not depend on the device pixel ratio');
+  const after = src.slice(src.indexOf('composer.addPass(mixPass)'));
+  assert.ok(after.indexOf('new OutputPass()') >= 0 && after.indexOf('new OutputPass()') < after.indexOf('deskPass = new ShaderPass'), 'the knee (mixPass) comes before OutputPass, the canvas mask after it');
+});
+
+test('R28.9: fitFrame keeps the whole box inside the frame with the margin on every side, at random sizes, aspects and angles', () => {
+  const proj = (min, max, { dist, ty }, { tanH, aspect, el, az }) => { // an independent camera: position, look-at, right/up from cross products
+    const T = [0, ty, 0], C = [T[0] + dist * Math.sin(az) * Math.cos(el), T[1] + dist * Math.sin(el), T[2] + dist * Math.cos(az) * Math.cos(el)];
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const norm = (a) => { const l = Math.hypot(...a); return a.map((v) => v / l); };
+    const f = norm(sub(T, C)), right = norm(cross(f, [0, 1, 0])), up = cross(right, f);
+    let worst = 0, minDepth = Infinity;
+    for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) {
+      const v = sub([x, y, z], C), depth = dot(v, f);
+      minDepth = Math.min(minDepth, depth);
+      worst = Math.max(worst, Math.abs(dot(v, right) / (depth * tanH * aspect)), Math.abs(dot(v, up) / (depth * tanH)));
+    }
+    return { worst, minDepth };
+  };
+  const size = fc.double({ min: 0.1, max: 2.5, noNaN: true });
+  const boxArb = fc.record({ x0: fc.double({ min: -1.2, max: 0.1, noNaN: true }), w: size, y0: fc.double({ min: -0.2, max: 0.1, noNaN: true }), h: size, z0: fc.double({ min: -0.8, max: 0.1, noNaN: true }), d: fc.double({ min: 0.05, max: 1.2, noNaN: true }) });
+  const camArb = fc.record({ tanH: fc.double({ min: 0.15, max: 0.6, noNaN: true }), aspect: fc.double({ min: 0.35, max: 3, noNaN: true }), el: fc.double({ min: -0.1, max: 0.6, noNaN: true }), az: fc.double({ min: -0.6, max: 0.6, noNaN: true }) });
+  fc.assert(fc.property(boxArb, camArb, fc.double({ min: 0.02, max: 0.15, noNaN: true }), (b, cam, margin) => {
+    const min = [b.x0, b.y0, b.z0], max = [b.x0 + b.w, b.y0 + b.h, b.z0 + b.d];
+    const fit = companion.fitFrame(min, max, { ...cam, margin });
+    const { worst, minDepth } = proj(min, max, fit, cam);
+    assert.ok(minDepth > 0, 'the whole box is in front of the camera');
+    assert.ok(worst <= 1 - 2 * margin + 1e-9, `a box corner is closer to the frame edge than the margin (${worst} > ${1 - 2 * margin})`);
+  }), { numRuns: 400 });
+  // the four embed sizes, a tall bot with a staff and a hat (box about 0.9 wide, 1.9 high, 0.5 deep): at least 6% of the frame on every side
+  for (const [w, h] of [[320, 400], [300, 300], [400, 320], [1280, 800]]) {
+    const aspect = w / h, tanH = Math.tan(((aspect < 0.9 ? 34 : 28) * Math.PI) / 360);
+    const min = [-0.45, -0.1, -0.25], max = [0.45, 1.8, 0.25];
+    const cam = { tanH, aspect, el: 0.12, az: 0 };
+    const { worst } = proj(min, max, companion.fitFrame(min, max, cam), cam);
+    assert.ok((1 - worst) / 2 >= 0.06, `${w}x${h}: margin ${(1 - worst) / 2} is under 6% of the frame`);
+  }
+  assert.equal(companion.EMBED_MARGIN, 0.07, 'the embed asks for 7%, so the 6% floor has room for a little idle motion');
+});
+
+test('R28.9 and R28.10: the embed and the claim sheet use the fit, the page tells the engine where the top bar ends, and the engine keeps the old fit elsewhere', () => {
+  const ws = readFileSync(new URL('../public/workshop.js', import.meta.url), 'utf8');
+  const bj = readFileSync(new URL('../public/build.js', import.meta.url), 'utf8');
+  assert.ok(/const embBox = embed \? fit\.box \|\| \(R && R\.bareBox\) : null;/.test(ws) && /if \(embBox\) \{/.test(ws), 'the embed frames the worn box (or the bare box when there is none)');
+  assert.ok(/const claimM = !embed && stepGoal === 1 && insetBottom > 0 && topClaim > 0 && fit\.box;/.test(ws), 'the claim fit is only for the narrow sheet (bottom inset, set top inset, claim open)');
+  assert.ok(/setTopInset\(px\)/.test(ws), 'the engine has setTopInset');
+  assert.ok(/ws\.setTopInset\(bar \? Math\.ceil\(bar\.getBoundingClientRect\(\)\.bottom\) \+ 6 : 0\)/.test(bj), 'build.js passes the real bottom of the top bar on a narrow screen');
+  assert.ok((bj.match(/ws\.setTopInset\(0\)/g) || []).length >= 2, 'the top inset is 0 on the wide claim card and when the claim is closed');
+  assert.ok(/Math\.max\(0\.3, sz\.y\), hw: Math\.max\(0\.3, Math\.abs\(u\.min\.x\), Math\.abs\(u\.max\.x\)\), box: ub/.test(ws), 'cy, hh and hw of the shared fit are unchanged');
+});
+
+// ---------- R28.13: the embed's default recipe (nothing worn) gets a frame box (round R28c, B3) ----------
+test('R28.13: a kind that is shown always has a fit box (the bare box at first), so the embed with no worn item uses the new framing', () => {
+  const ws = readFileSync(new URL('../public/workshop.js', import.meta.url), 'utf8');
+  const sw = ws.slice(ws.indexOf('function switchRig('), ws.indexOf('function setRecipe('));
+  assert.ok(/fit\.box = R\.bareBox \? R\.bareBox\.clone\(\) : null;/.test(sw), 'switchRig sets the bare box instead of clearing it');
+  assert.ok(!/fit\.box = null;/.test(sw), 'switchRig no longer leaves the box empty');
+  const pc = ws.slice(ws.indexOf('function placeCamera('), ws.indexOf('// ---------- scroll director'));
+  assert.ok(/const embBox = embed \? fit\.box \|\| \(R && R\.bareBox\) : null;/.test(pc), 'the embed branch falls back to the bare box when fit.box is empty');
+  assert.ok(/if \(embBox\) \{/.test(pc) && /const b = embBox, f = fitFrame\(/.test(pc), 'the embed branch frames that box with fitFrame');
+  assert.ok(/const claimM = !embed && /.test(pc), 'the claim fit stays off the embed page');
+  // createWorkshop applies the default recipe at the end of its load, so even an embed with no code goes through switchRig and wornFit
+  const init = ws.slice(ws.indexOf('switchRig(rigs[0].idx, false);'));
+  assert.ok(/setRecipe\(\{ \.\.\.DEFAULT, kind: rigs\[0\]\.idx \}/.test(init), 'the default recipe is applied at load');
+  assert.ok(/fitBox: fit\.box/.test(ws), 'debugInfo shows the box, so a real-GPU check can read it');
+});

@@ -998,3 +998,140 @@ Not bumped: `.claude/handoff/tune/index.html` (a dev page that imports `bots.js?
 | Bright whitens the eye | lower the albedo constant first; the emission keeps the bloom halo |
 | Re-rendered wall tiles differ | only tiles with Soft or Bright eyes change; Claude Code re-renders in 1n-8 |
 | The hint is too long for a 375 px sheet | it wraps (a `<p>`, not a fixed row) |
+
+## 28. Desktop pet glow box, embed page, one claim action (2026-12-02)
+Requirement: R28. Authored without a shell or a browser; Claude Code runs the checks (task 1o-10). Both causes below are read from the code, not seen.
+
+### 28.1 The pale box around the pet (`workshop.js`, `companion-core.js`, `companion.js`)
+The final composer chain is `RenderPass` (HDR render target) then `mixPass` (adds the bloom, alpha = `max(base alpha, brightest bloom channel)`) then `OutputPass` (tone mapping and sRGB). `OutputPass` converts only RGB: it lifts small linear values (about 0.01 becomes about 0.1 in sRGB) and leaves alpha linear. So in the bloom's wide tail, away from the bot, RGB is far above alpha. The desktop shows the WebGL canvas as a premultiplied image, so a pixel with RGB above alpha adds light to whatever is behind it: a faint veil over the whole area the bloom's mip tails reach, cut off at the canvas edges as a straight line. That is the rectangle on #3a2466, a lighter canvas than its background everywhere, with a straight top edge. The canvas and `#stage` have no CSS background or filter, so nothing else can make it.
+
+Fix, desk mode only (`createWorkshop(..., { desk: { feather: 16, cut: 0.02 } })`, passed by `companion.js` when `?desk=1`): one more `ShaderPass` after `OutputPass`:
+```
+m    = max(a, r, g, b)                                    (premultiplied: alpha at least the brightest channel)
+edge = smoothstep(0, feather, distance to the nearest canvas edge in CSS px)
+keep = edge * smoothstep(cut, 2.5 * cut, m)               (exactly 0 at or under the cut-off, and at the canvas edge)
+out  = (rgb * keep, m * keep)
+```
+- RGB is never above alpha, everything under alpha 0.02 is exactly 0, and the halo ends at least 16 px inside the canvas. An opaque bot pixel inside the canvas is unchanged (`keep = 1`, `m = 1`).
+- It works on the final image, so the Trick sparkle flash (an additive sprite), the night glow, Ghost Vision and the ghost finish all pass through it.
+- The pass exists from load, so the load warm-up compiles it: `programs +0 since load`. Without `opts.desk` the pass is not added, so the landing, lab, embed and the normal companion are untouched.
+- `uSize` (CSS px) is written in `layout()` and in the first-size fallback; with `uSize.x < 2` the edge feather is off, so a pet that has not been laid out yet is not blanked.
+- `companion-core.js` has `deskMask(pixel, edgePx, feather, cut)`, `DESK_FEATHER_PX` (16) and `DESK_CUT` (0.02): the same maths in JS, which `companion.js` reads for the numbers and the tests check.
+- Not done: a smaller bloom in desk mode. The mask makes it unnecessary; if the halo still looks too wide on the desktop, lower `BLOOM.radius` for `opts.desk`.
+
+### 28.2 The embed page shows no bot (`embed.js`, `workshop.js`)
+`createWorkshop` ends its load with `warm()`: it makes every object visible and draws one frame per finish, the last with the Ghost Vision shell (purple, fresnel). Until the animation loop draws a frame, the canvas holds that frame, seen from the default camera: an arc of purple shells at the top and no bot, which is what Claude Code saw at 320x400 and at 1280x800. `companion.js` avoids it because it draws its own first frame (`renderNow`, then a few timed redraws and a `visibilitychange` redraw); `embed.js` only did `setRecipe` and `wakeNow` and waited for the loop. The loop does not run in a hidden document (it returns at once) and starts one frame late otherwise, and the camera still holds the bare bot's fit (`fitC` eases to the worn fit inside the loop), so even a first loop frame can cut off what the bot wears. There is nothing in the loop that is specific to the embed page, and the lab's layout (dock and inset measurements) defaults to 0 there, so the lab's camera guess in the report is not the cause.
+Fix: `renderNow(snap)` takes an optional `snap`: copy the worn fit to the eased fit, then lay out, place the camera and draw. `embed.js` calls `renderNow(true)` and `poke()` at once, on the next animation frame, after 250 ms and 1 s, and on `visibilitychange` and `resize`. The camera formula keeps its margin (the worn box at about 82 % of the height, 1.1 x the half width), centred, so the whole bot sits in the frame at 320x400 and at any other size. The page background stays transparent (the snippet is meant to sit on someone else's page).
+
+### 28.3 The claim screen: one action (`build.html`, `build.css`, `build.js`, `i18n.js`, `companion-core.js`)
+```
+.claim-primary   #macBtn (macOS) | #homeBig (not macOS)  full width, 52 px, accent fill
+                 #macHint  "Needs the free Bot-o-Lantern Mac app." [Get the Mac app]   (the link only when MAC_APP_URL is set)
+                 #macMiss  "Nothing happened? Install the Mac app first." [Get the Mac app]   (shown 1.5 s after a click that left nothing)
+<details class="claim-more" closed>  summary "More ways to take it"
+   .claim-actions   Avatar 512, Avatar 1024, Cover card, Copy link, Copy embed, #homeSmall (Take it home, macOS only)
+   .claim-embed     the snippet field, its Copy button and the hint (R27)
+.claim-note  .claim-foot (Edit / Make your own)
+```
+- `renderMacLink()` decides: with a valid `botolantern://` link (macOS and an accepted code) the Mac button and its hint show, `#homeBig` hides and `#homeSmall` shows; otherwise `#homeBig` shows. `[data-home]` buttons (`#homeBig`, `#homeSmall`, the dock's) are all disabled while a picture-in-picture window is open, as before.
+- The click handler moves from `.claim-actions` to `#claim` (one delegated listener for every `[data-act]` button, so the big button and the details work the same).
+- Miss detection: on a click of `#macBtn` a 1.5 s timer starts; `blur` and `pagehide` on the window and `visibilitychange` (hidden) cancel the message. If none happened the page shows `#macMiss` and announces it. The link itself is not cancelled. A browser that shows its own "open this app?" dialog blurs the window, so nothing is shown then. Estimate: the pet's panel is non-activating, so whether a successful launch blurs the browser depends on the browser; if it does not, a working launch also shows the "nothing happened" line (1o-10 checks this with the real app).
+- Focus: when the claim opens, `#macBtn` or `#homeBig` gets focus (the name heading is the fallback), and the live-region announcement is unchanged.
+- Phones (900 px and under): the sticky bottom bar is now `.claim-primary` (it was `.claim-actions`), so the big button stays reachable while the sheet scrolls.
+- `MAC_APP_URL = null` lives next to `deskLink` in `companion-core.js`; setting it shows both "Get the Mac app" links, no other change.
+- The summary is a native `<summary>`: focusable, Enter and Space open it.
+
+### 28.4 Tests (`tests/props.test.mjs`, at the end)
+`deskMask` (RGB under alpha; exactly transparent under the cut-off and at the edge; never adds light; an opaque pixel inside is unchanged; never fainter nearer the middle) and the claim copy keys (`desk.hint` without "README", the exact new strings, `MAC_APP_URL === null`).
+
+### 28.5 Versions (the cascade of §26.4)
+| Bumped | Where |
+|---|---|
+| `i18n.js` 23 to 24 | `build.js`, `companion-desk.js`, `companion.js`, `embed.js`, `landing.js`, `robot.js`, `verify.js`, `wall.js`, `workshop.js` |
+| `workshop.js` 31 to 32 | `build.js`, `companion.js`, `embed.js`, `landing.js`, `tools/wall/render.html` |
+| `companion-core.js` 5 to 6 | `build.js`, `companion.js`, `companion-desk.js` |
+| `companion-desk.js` 9 to 10 | `companion.js` |
+| `build.css` 12 to 13 | `build.html`, `companion.html`, `embed.html`, `verify.html` |
+| `build.js` 28 to 29 | `build.html` |
+| `companion.js` 21 to 22 | `companion.html` |
+| `embed.js` 27 to 28 | `embed.html` |
+| `landing.js` 26 to 27, `wall.js` 6 to 7 | `index.html` |
+| `robot.js` 45 to 46 | `play.html`, `bt4.html` |
+| `verify.js` 16 to 17 | `verify.html` |
+Not bumped: `bots.js` and `claim.js` (unchanged this round), `.claude/handoff/tune/index.html` (a dev page outside `public/`).
+
+### 28.6 Risks
+| Risk | Mitigation |
+|---|---|
+| The mask clips a legitimate soft glow (night glow, sparkle) | the cut is alpha 0.02 and the edge feather 16 px; both are two numbers in `companion-core.js` |
+| The edge feather dims a bot placed near the canvas edge | the worn-fit box keeps about 9 % margin on each side; Claude Code checks the Large size |
+| The embed page still shows nothing in a hidden tab | the redraw runs on `visibilitychange`; a screenshot of a hidden document is a tooling artefact |
+| A working Mac launch does not blur the browser, so "Nothing happened?" shows after it worked | the line is calm and below the button; Claude Code checks with the real app and, if needed, drops the line for Safari |
+| `.claim-more` makes the avatars harder to find | the summary text says what is inside; the sheet stays short |
+
+### 28.7 Round R28b, A2: the pet box on a real GPU (`workshop.js`, `companion-core.js`, `companion.js`)
+Authored without a shell or a browser. Measured by Claude Code on a real GPU (device pixel ratio 2, `companion.html?b=hCAABg&desk=1&mock=1&size=l`, 340x440 over #3a2466 = 56,36,97): asleep no box; awake a green veil, green +10 at 10 CSS px inside the left edge, +18 to +20 at 20 to 40 px, about +30 near the head, flat across the width, stopping at the canvas top and sides (the R28.1 feather). A software renderer shows alpha 5 to 7 of 255 only, so it cannot confirm the fix.
+
+Cause, confirmed against the numbers: `UnrealBloomPass` (three 0.170) mixes five blur levels with `mix(f, 1.2 - f, radius)`, f = 1, .8, .6, .4, .2. At radius 0.35 the 1/16 and 1/32 levels weigh about 0.54 and 0.48, and on a 340 px canvas they reach the whole canvas. The tail is about 0.005 linear, `OutputPass` makes it about 0.06 sRGB, and the R28.1 cut (0.02 to 0.05 on the sRGB value) keeps it. The first fix cut too late (after sRGB) and used the canvas rectangle (the feather) as the only thing that ended it.
+
+Fix, in three layers, all desk mode only (`opts.desk`), nothing is created per frame:
+1. At creation: `bloomPass.radius = 0` (level weights 1, .8, .6, .4, .2) and black tint for levels 3 and 4 (`bloomTintColors[3]`, `[4]`; written on the pass and on the composite material's uniform array, whichever is the live one). The cumulative blur reach of levels 0 to 2 is about 68 px of the bloom's size (kernels 3, 5, 7 at 1/2, 1/4, 1/8, each added on the one before), so the halo cannot reach past about 68 CSS px from a lit pixel.
+2. The bloom is sized in CSS pixels in desk mode: `bloomPass.setSize` divides by the renderer's pixel ratio and does not halve (the other pages halve it on small screens). At ratio 2 this equals what the old `small` path gave (device size / 2), so the look at ratio 2 is unchanged; at ratio 1 the halo no longer doubles in CSS px.
+3. A soft knee in the mix pass, in linear light, before `OutputPass`: `g *= mix(1.0, smoothstep(uKnee.x, uKnee.y, max(g.r, g.g, g.b)), uDesk)`. `uKnee` is `DESK_KNEE = [0.02, 0.12]`, `uDesk` is 1 only when `opts.desk`. Under 0.02 the bloom is exactly 0 on the whole canvas, from 0.12 it is unchanged, between them it fades in with zero slope at the lower end (no step). The R28.1 cut and feather stay as the last guard and are not changed (`deskMask` is unchanged).
+`deskKnee(rgb, lo, hi)` in `companion-core.js` is the same maths in JS. The sRGB 0.02 cut is about 0.0016 linear, so the knee at 0.02 is about 12 times higher: a faint tail that the cut kept is now gone before it. Price: a sleeping bot's dim eye glow (bloom under 0.12) is a little dimmer than before in desk mode (the eyes themselves are drawn by the base pass and are not affected).
+Check list for Claude Code (1o-10): night glow (`NIGHT_GLOW` 1.6 x), eye level Bright, glow finish (2), ghost finish (5), Trick flash and sparkle, sizes s, m, l, device pixel ratio 1 and 2. If the halo is too small, lower `DESK_KNEE[0]` (try 0.012); if a veil is left, raise `DESK_KNEE[1]` or lower the tint of level 2 (`bloomTintColors[2]`).
+
+### 28.8 Round R28b, B2: embed margin (`companion-core.js`, `workshop.js`)
+Cause (read from the code): `placeCamera()` sets the distance so that the worn box height is 82% of the usable height at the target plane. The camera is about 2.4 m away and the bot (and a staff held in front) is about 0.35 m deep, so the near feet and staff are drawn about 17% larger than that plane, which uses up the 9% margin. At 1280x800 the field of view is smaller (28 degrees against 34 at aspect under 0.9) and the distance is larger, which is why it looked fine there. The fit also used only the height and half width, and `wornFit` ignores item parts below the feet.
+Fix: `fitFrame(min, max, { tanH, aspect, el, az, margin })` in `companion-core.js` is pure. It projects the 8 corners of the box, takes the nearest distance at which all of them are within `|ndc| <= 1 - 2 * margin`, aims at x = 0 and moves the target height until the projected box is centred vertically (8 steps; the distance is always recomputed for the last height, so the guarantee does not depend on the iteration converging). `EMBED_MARGIN` is 0.07 (the requirement is 6%; the rest is room for idle motion). `wornFit` now also returns `box`: the same union, but an item may reach below the feet by at most 10% of the bare height (a staff tip); `cy`, `hh` and `hw` are as before, so every other view is unchanged. In `placeCamera()` only `embed` uses it (`fit.box`, the goal, not the eased `fitC`, so there is nothing to wait for). `switchRig` clears `fit.box`. The lab, landing, companion and verify page keep their framing.
+
+### 28.9 Round R28b, C2: the claim screen at 375 px (`workshop.js`, `build.js`)
+Cause (read from the code): on the narrow sheet `placeCamera()` used a fixed 56 px top inset and `usable >= 40% of H`. The real top bar is about 68 px; the bot steps 0.42 m toward the camera when the claim opens (about 19% bigger); the hat can be taller than the bare box; and a reaction chip floats about 0.12 to 0.32 body heights above the head. With the sheet at up to 56dvh the free window is about 250 px, and the fit ignored all of it.
+Fix: `build.js` `applyInsets()` passes `ws.setTopInset(header.top bottom + 6)` on the narrow claim (0 on the wide card and when the claim is closed). In `placeCamera()`, when the claim is open, a bottom inset and a top inset are set (`claimM`), the box (shifted by `STEP_Z` = 0.42, plus 20% of its height above the head for the chip) is fitted with `fitFrame` into a virtual frame of the free window's height (`tanH * Hr / H`, aspect `W / Hr`, margin 4%), and `camera.setViewOffset` moves that window to the middle of the picture; leaving the claim restores the old view offset. The wide claim layout, the lab, and the landing do not enter this branch (it needs both a bottom inset and a top inset). `claim()` marks the camera dirty so the new fit is taken as the claim opens, not after the first resize.
+Not done: the head pop (up to 6% scale and 0.05 up for under a second) is not in the box; the 4% margin and the 20% chip room cover it.
+
+### 28.10 Round R28b tests (`tests/props.test.mjs`, at the end)
+`deskKnee` (exactly 0 at or under the knee, never above the input per channel, the input from the top, monotone, continuous); source checks that desk mode sets radius 0, black tints for levels 3 and 4, the `uDesk` uniform, the knee in the mix pass before `OutputPass` and the CSS-px bloom size; `fitFrame` (an independent camera with cross products: the box corners are in front of the camera and within `1 - 2 * margin`, 400 random runs, and the four embed sizes keep at least 6% on every side); source checks that the embed and the claim fit are the only users of the new fit, that `build.js` passes the top bar's bottom and that `cy`, `hh`, `hw` of the shared fit are unchanged. `deskMask` is unchanged, so its R28.1 test already covers: alpha at least every output channel, 0 under the cut, never above the input, 0 at the edge.
+
+### 28.11 Round R28b versions (the cascade of §26.4)
+| Bumped | Where |
+|---|---|
+| `companion-core.js` 6 to 7 | `build.js`, `companion.js`, `companion-desk.js`, `workshop.js` (new import) |
+| `workshop.js` 32 to 33 | `build.js`, `companion.js`, `embed.js`, `landing.js`, `tools/wall/render.html` |
+| `companion-desk.js` 10 to 11 | `companion.js` (its import line changed) |
+| `build.js` 29 to 30 | `build.html` |
+| `companion.js` 22 to 23 | `companion.html` |
+| `embed.js` 28 to 29 | `embed.html` |
+| `landing.js` 27 to 28 | `index.html` |
+Not bumped: `i18n.js`, `bots.js`, `claim.js`, `build.css`, `style.css`, `wall.js` (unchanged). Note: `workshop.js` now imports `companion-core.js` (pure, no imports of its own), so there is no cycle.
+
+### 28.12 Round R28b risks
+| Risk | Mitigation |
+|---|---|
+| The knee takes too much of the halo, or a veil is left on a real GPU | two numbers in `DESK_KNEE` and the tint of level 2; Claude Code measures (1o-10) |
+| `bloomPass.compositeMaterial.uniforms.bloomTintColors.value` is not the array the pass writes (version difference) | both the pass property and the uniform array are written; 1o-10 checks the far canvas |
+| The embed fit moves the bot higher or lower than before at 1280x800 | it is centred in the picture by projection; Claude Code looks at the four sizes |
+| The claim fit makes the bot small on a short phone | the free window is at least 25% of the height; the chip room (20%) can be lowered in one number |
+
+### 28.13 Round R28c, B3: the embed with nothing worn (`workshop.js`)
+Found in Claude Code's real-GPU check of R28b: `embed.html` with no code (bare pumpkin) at 320x400, 300x300 and 400x320 still has its feet on the bottom edge, and at 1280x800 only about 5% is left under the feet; `?c=gdUzAw` (staff) fits. That is the framing of the old `fitC` branch, so the embed branch of `placeCamera()` was not taken, which means `fit.box` was empty.
+
+What the code says (authoring session, nothing run). Claude Code's reading was that `setRecipe` calls `wornFit()` only when the kind or a worn slot changes, so a recipe equal to the starting state leaves `fit.box` null. Reading `createWorkshop` the first half holds and the second does not: `switchRig` does clear the box (it set `fit.box = null`), but the load ends with `setRecipe({ ...DEFAULT, kind: rigs[0].idx })` on a fresh `cur = null`, so `kindCh` is true on that first call, `wornFit()` runs and sets the box to the bare box. `embed.js`'s own `setRecipe` with the same recipe is then a no-op, which is fine because the box is already there. So by reading alone the default embed should have had a box, and I could not find the path that leaves it empty. The cause is therefore not confirmed. Candidates left: `rig.bareBox` is null for that kind (`wornFit` then returns a fit without `box`; the old fit is used), or a stale page (see the version cascade below).
+
+Fix (does what the report asked, and does not depend on the cause being exactly the one guessed):
+1. `switchRig` sets `fit.box = R.bareBox ? R.bareBox.clone() : null` instead of null. From the moment a kind is shown it has a frame box; `wornFit()` replaces it whenever a worn slot changes, as before. `setRecipe` calls `switchRig` and then `wornFit()` for a kind change in the same call, so the claim fit (`claimM`, which tests `fit.box`) sees no difference.
+2. `placeCamera()`: `const embBox = embed ? fit.box || (R && R.bareBox) : null`, and the embed branch uses `embBox`. Only the embed page can take this branch (`claimM` has `!embed`), so the lab, landing, companion and verify page keep their framing.
+3. `debugInfo()` gets `fitBox` (`[min, max]` of `fit.box`, or null), so Claude Code can read in the page whether a box exists and what it is (`ws.debugInfo().fitBox`).
+If the bare embed still touches the bottom after this, `fitBox` tells which of the two it is: null means the kind's `bareBox` is empty (the measurement in `buildRig` failed its sanity check), a box with a `min.y` that is not the feet means the box itself is wrong for that kind.
+
+Test (`tests/props.test.mjs`, at the end, and the R28.9 wiring test): `switchRig` sets the bare box and no longer clears it, the embed branch falls back to `R.bareBox`, the claim fit stays off the embed page, the load applies `DEFAULT`, and `debugInfo` has `fitBox`. It is source-level, like the other wiring tests, because `workshop.js` needs a WebGL context.
+
+### 28.14 Round R28c versions (the cascade of §26.4)
+| Bumped | Where |
+|---|---|
+| `workshop.js` 33 to 34 | `build.js`, `companion.js`, `embed.js`, `landing.js`, `tools/wall/render.html` |
+| `build.js` 30 to 31 | `build.html` |
+| `companion.js` 23 to 24 | `companion.html` |
+| `embed.js` 29 to 30 | `embed.html` |
+| `landing.js` 28 to 29 | `index.html` |
+Not bumped: `companion-core.js`, `companion-desk.js`, `i18n.js`, `bots.js`, `claim.js`, `wall.js`, `robot.js`, `verify.js` and the CSS files (unchanged), `.claude/handoff/tune/*.html` (dev pages outside `public/`).

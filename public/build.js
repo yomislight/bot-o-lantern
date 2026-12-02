@@ -1,10 +1,10 @@
 // Bot-o-Lantern lab UI. Step 1: pick a character. Step 2: DIY inside it. Step 3: lever, wake, claim.
 // Scene logic lives in workshop.js. Option changes here only write uniforms and swap material references there.
-import { t, applyLang, getLang } from './i18n.js?v=23';
-import { createWorkshop } from './workshop.js?v=31';
+import { t, applyLang, getLang } from './i18n.js?v=24';
+import { createWorkshop } from './workshop.js?v=34';
 import { MOOD_EMOTION } from './emotion.js?v=3';
 import { contextFor, pickIndex, speechKey, LINES } from './speech.js?v=1';
-import { companionUrl, COMPANION_W, COMPANION_H, POPUP_FEATURES, deskLink, isMacPlatform } from './companion-core.js?v=5';
+import { companionUrl, COMPANION_W, COMPANION_H, POPUP_FEATURES, deskLink, isMacPlatform, MAC_APP_URL } from './companion-core.js?v=7';
 import { KINDS, FINISHES, STAGE, SLOTS, WARDROBE, COSTUMES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye, applyCostume, costumeOf, visibleSlots, itemId, wornItems, tonightKind } from './bots.js?v=9';
 import { savePng, copyText, drawCover, drawChatAvatar, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=8';
 
@@ -294,9 +294,13 @@ function claimSerial() {
 // Space the 3D view must leave free: the dock, or on the claim screen a side card (wide) or a bottom sheet (narrow).
 function applyInsets() {
   if (!ws) return;
-  if (claimEl.hidden) { ws.setRightInset(0); ws.setBottomInset(dock.hidden ? 0 : dock.offsetHeight); return; }
-  if (matchMedia('(max-width:900px)').matches) { ws.setRightInset(0); ws.setBottomInset(claimEl.offsetHeight); }
-  else { ws.setBottomInset(0); ws.setRightInset(claimEl.offsetWidth + 40); }
+  if (claimEl.hidden) { ws.setRightInset(0); ws.setTopInset(0); ws.setBottomInset(dock.hidden ? 0 : dock.offsetHeight); return; }
+  if (matchMedia('(max-width:900px)').matches) {
+    // R28.10: the sheet covers the bottom; the page's top bar covers the top. The bot is fitted into the window between them.
+    const bar = document.querySelector('header.top');
+    ws.setRightInset(0); ws.setBottomInset(claimEl.offsetHeight); ws.setTopInset(bar ? Math.ceil(bar.getBoundingClientRect().bottom) + 6 : 0);
+  }
+  else { ws.setBottomInset(0); ws.setTopInset(0); ws.setRightInset(claimEl.offsetWidth + 40); }
 }
 function measureDock() {
   document.documentElement.style.setProperty('--dockH', (dock.hidden ? 0 : dock.offsetHeight) + 'px');
@@ -500,14 +504,19 @@ function renderClaim() {
   renderChat();
 }
 
-// "Open in Mac app" (R21): a botolantern:// link that hands the claimed bot to the desktop pet. Shown on macOS only, and only for a
-// code the app would accept. The platform test excludes an iPad that reports itself as a Mac.
+// R28.3: on macOS the claim screen's one big button is "Open in Mac app"; anywhere else it is "Take it home" (the browser window). The
+// hint under the Mac button says the free app is needed, with a "Get the Mac app" link once MAC_APP_URL is set.
 const IS_MAC = isMacPlatform(navigator.userAgentData?.platform || navigator.platform, navigator.maxTouchPoints);
+let macTimer = 0;
 function renderMacLink() {
   const href = claimed && IS_MAC ? deskLink(encode(claimed.recipe)) : null;
-  const a = $('#macBtn'), hint = $('#macHint');
-  a.hidden = hint.hidden = !href;
-  if (href) a.href = href;
+  const mac = $('#macBtn'), hint = $('#macHint'), miss = $('#macMiss');
+  mac.hidden = hint.hidden = !href;
+  if (href) mac.href = href;
+  $('#homeBig').hidden = !!href; // no Mac app link: Take it home is the big button
+  $('#homeSmall').hidden = !href; // on a Mac it moves into "More ways to take it"
+  miss.hidden = true; clearTimeout(macTimer);
+  for (const id of ['#macGet', '#macMissGet']) { const a = $(id); a.hidden = !MAC_APP_URL; if (MAC_APP_URL) a.href = MAC_APP_URL; }
 }
 
 // Chat preview (R20.1): a generic chat window. Avatar = a crop of the same 2D snapshot the avatar PNG uses (taken once per claim,
@@ -550,7 +559,10 @@ function enterClaim(n, rec) {
   ws.claim(true);
   setTimeout(() => snapChatAvatar(c), 0); // after the wake handler returns: the snapshot resizes the renderer once and restores it
   const name = $('#claimName');
-  name.tabIndex = -1; name.focus({ preventScroll: true });
+  name.tabIndex = -1;
+  // the one big action gets focus (R28.3); the heading is the fallback (e.g. a failed render)
+  const primary = !$('#macBtn').hidden ? $('#macBtn') : !$('#homeBig').hidden && !$('#homeBig').disabled ? $('#homeBig') : name;
+  primary.focus({ preventScroll: true });
   const info = botInfo(c.recipe);
   if (info.tier === 'legendary') { ws.pulse(); ws.emote('celebrate'); }
   announce(t('claim.ready').replace('{name}', info.name));
@@ -787,10 +799,27 @@ async function boot() {
   $('#pickGrid').addEventListener('focusin', (e) => { const c = e.target.closest('.pick-card'); if (c) prefetchKind(Number(c.dataset.kind)); });
   $('#summon').addEventListener('click', summon);
   $('#steps').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b && Number(b.dataset.step) === 1 && step === 2) toStep1(); });
-  $('.claim-actions').addEventListener('click', (e) => {
+  $('#claim').addEventListener('click', (e) => { // the big button and the closed <details> both hold [data-act] buttons (R28.3)
     const b = e.target.closest('[data-act]');
-    if (!b) return;
+    if (!b || b.disabled) return;
     if (b.dataset.act === 'home') takeHome(); else act(b.dataset.act);
+  });
+  // "Open in Mac app": a custom-scheme link gives no result. When the window neither blurs nor hides within 1.5 s, nothing opened
+  // (no app installed), so say so under the button (R28.3). macTimer is declared next to renderMacLink.
+  $('#macBtn').addEventListener('click', () => {
+    const miss = $('#macMiss');
+    miss.hidden = true;
+    let left = false;
+    const onLeave = () => { left = true; };
+    addEventListener('blur', onLeave, { once: true });
+    addEventListener('pagehide', onLeave, { once: true });
+    const onVis = () => { if (document.hidden) left = true; };
+    document.addEventListener('visibilitychange', onVis);
+    clearTimeout(macTimer);
+    macTimer = setTimeout(() => {
+      removeEventListener('blur', onLeave); removeEventListener('pagehide', onLeave); document.removeEventListener('visibilitychange', onVis);
+      if (!left && claimed) { miss.hidden = false; announce(t('desk.miss')); }
+    }, 1500);
   });
   $('#dock').addEventListener('click', (e) => { if (e.target.closest('.tool[data-home]')) takeHome(); });
   $('#editBtn').addEventListener('click', exitClaim);

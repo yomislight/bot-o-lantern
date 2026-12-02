@@ -273,6 +273,20 @@ body.lab .dx-spec{color:var(--mute)}
   .chat-bar{padding:6px 10px}
 }
 .claim-actions{display:flex;flex-wrap:wrap;gap:8px}
+/* R28.3: one clear action. The big button (Open in Mac app, or Take it home) first, everything else in a closed <details> */
+.claim-primary{display:grid;gap:6px;min-width:0}
+body.lab .cbtn.cbtn-big{width:100%;min-height:52px;font-size:15px;font-weight:600;border-color:var(--cta);background:var(--cta);color:#1E1630;text-align:center}
+body.lab .cbtn.cbtn-big:hover:not(:disabled){filter:brightness(1.06);box-shadow:0 6px 18px rgba(255,122,26,.3)}
+body.lab .cbtn.cbtn-big:disabled{opacity:.5;cursor:default}
+.claim-more{min-width:0;border-top:1px solid var(--line);padding-top:2px}
+.claim-more summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;font:500 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);list-style:none}
+.claim-more summary::-webkit-details-marker{display:none}
+.claim-more summary::before{content:"";width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.claim-more[open] summary::before{transform:rotate(45deg)}
+.claim-more summary:hover{color:var(--ink)}
+.claim-more summary:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:6px}
+.claim-more > :not(summary){margin-top:10px}
+@media (prefers-reduced-motion:reduce){.claim-more summary::before{transition:none}}
 .claim-field{display:grid;gap:6px;font:500 10px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
 .claim-field input,.cf-row input{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:12px var(--mono);letter-spacing:0;text-transform:none;color:var(--ink)}
 /* the embed snippet: the field, its copy button on the right at the same height, and one line saying what it is for (R27.2) */
@@ -298,7 +312,7 @@ body.lab #makeBtn:hover{background:var(--cta);filter:brightness(1.06);color:var(
      bottom padding. Its own padding-bottom keeps the buttons where they were, and the opaque bar covers the chat preview. */
   .claim{display:flex;flex-direction:column}
   .claim>*{flex:none}
-  .claim-actions{position:sticky;bottom:calc(-1 * var(--pb));z-index:1;margin-bottom:calc(-1 * var(--pb));padding:8px 0 calc(8px + var(--pb));background:var(--card);box-shadow:0 -10px 10px -8px rgba(30,22,48,.12)}
+  .claim-primary{position:sticky;bottom:calc(-1 * var(--pb));z-index:1;margin-bottom:calc(-1 * var(--pb));padding:8px 0 calc(8px + var(--pb));background:var(--card);box-shadow:0 -10px 10px -8px rgba(30,22,48,.12)}
   @keyframes claimUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
 }
 @media (prefers-reduced-motion:reduce){
