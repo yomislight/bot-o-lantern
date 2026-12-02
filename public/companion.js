@@ -3,26 +3,31 @@
 //   idle: the workshop's breathing and sway; blink every 3-5 s; eyes follow the pointer while it is inside the window
 //   click: happy, hop and a speech bubble       60 s without input: sleepy (Zzz)       local 22:00-06:00: brighter eyes
 //   pomodoro 25/5 (toggle): thinking while focusing, celebrate and an encouraging line at the end, a reminder after the break
-import { t, applyLang } from './i18n.js?v=15';
-import { createWorkshop } from './workshop.js?v=17';
+// &desk=1 is the macOS app (desktop/mac): a transparent page; the toolbar, menu, drag and hit rectangles live in companion-desk.js,
+// which is imported only in that mode. Without desk=1 nothing below changes.
+import { t, applyLang } from './i18n.js?v=18';
+import { createWorkshop } from './workshop.js?v=20';
 import { resolveBot, KINDS } from './bots.js?v=5';
 import { contextFor, pickIndex, speechKey } from './speech.js?v=1';
-import { IDLE_MS, NIGHT_GLOW, isNight, createPomodoro, fmtClock } from './companion-core.js?v=1';
+import { IDLE_MS, NIGHT_GLOW, isNight, createPomodoro, fmtClock, deskSize } from './companion-core.js?v=4';
 
 const $ = (s) => document.querySelector(s);
 const q = new URLSearchParams(location.search);
 const PIP = q.get('pip') === '1';
 const DEBUG = q.get('debug') === '1';
+const DESK = q.get('desk') === '1'; // the macOS app (desktop/mac): transparent page, toolbar and drag from companion-desk.js, loaded only then
 const { recipe, kind: source } = resolveBot({ c: q.get('b') }); // a bad or missing code gives the default bot, never an error
 const log = (...a) => { if (DEBUG) console.log('[companion]', ...a); };
 const rmq = matchMedia('(prefers-reduced-motion: reduce)');
 const live = $('#live'), bubbleEl = $('#bubble'), bubbleTxt = $('#bubbleText'), pomoBtn = $('#pomo'), pomoLabel = $('#pomoLabel');
 
 document.body.dataset.kind = KINDS[recipe.kind];
-$('#note').hidden = PIP; // the note is for the pop-up only
+$('#note').hidden = PIP || DESK; // the note is for the pop-up only
+if (DESK) { document.documentElement.classList.add('desk'); document.body.dataset.size = deskSize(q.get('size')); }
 applyLang();
 
 let ws = null, lastInput = performance.now(), clicks = 0, bubble = null, bubbleTimer = 0, blinkTimer = 0, tickTimer = 0, nightTimer = 0;
+let desk = null; // the desk module's handle (companion-desk.js) once it is loaded
 const lastLine = {};
 const pomo = createPomodoro();
 const announce = (msg) => { live.textContent = ''; setTimeout(() => { live.textContent = msg; }, 30); };
@@ -38,15 +43,20 @@ function placeBubble() {
   bubbleEl.style.top = y.toFixed(0) + 'px';
 }
 function hideBubble() { clearTimeout(bubbleTimer); bubbleEl.classList.remove('on'); }
-function say(cat) {
-  const idx = pickIndex(Math.random, lastLine[cat] || 0);
-  lastLine[cat] = idx;
-  bubble = { cat, idx };
-  bubbleTxt.textContent = t(speechKey(cat, idx));
+// The bubble shows the text of one i18n key (a speech.* line, or a pet.* line in the Mac app) and remembers the key,
+// so a language change re-renders it.
+function sayKey(key) {
+  bubble = { key };
+  bubbleTxt.textContent = t(key);
   placeBubble();
   bubbleEl.classList.add('on');
   clearTimeout(bubbleTimer);
   bubbleTimer = setTimeout(hideBubble, rmq.matches ? 8000 : 6000);
+}
+function say(cat) {
+  const idx = pickIndex(Math.random, lastLine[cat] || 0);
+  lastLine[cat] = idx;
+  sayKey(speechKey(cat, idx));
 }
 
 // ---------- behaviour ----------
@@ -73,12 +83,18 @@ function pomoView() {
   pomoBtn.setAttribute('aria-pressed', String(on));
   pomoLabel.dataset.i18n = on ? 'companion.pomo.' + pomo.phase : 'companion.pomo.off';
   pomoLabel.textContent = t(pomoLabel.dataset.i18n).replace('{t}', fmtClock(pomo.remaining(now)));
+  desk?.pomoView(on, fmtClock(pomo.remaining(now)));
 }
 function pomoToggle() {
   if (pomo.phase === 'off') { pomo.start(performance.now()); announce(t('companion.pomo.started')); }
   else { pomo.stop(); announce(t('companion.pomo.stopped')); }
   pomoView();
   drive();
+}
+// window.bolDesk.pomodoro(on) from the Mac app's menu: true starts, false stops, nothing toggles
+function deskPomodoro(on) {
+  if (!ws) return;
+  if (on === undefined || on !== (pomo.phase !== 'off')) pomoToggle();
 }
 
 // Runs a few times a second: pomodoro events, then the ambient state (thinking while focusing, sleepy when idle).
@@ -103,6 +119,7 @@ try {
   ws = await createWorkshop($('#stage'), { embed: true, theme: 'lab', idleSleep: IDLE_MS / 1000 });
   ws.setRecipe(recipe, { animate: false });
   ws.wakeNow();
+  if (DESK) ws.setStage(false); // no contact shadow: the bot floats on the desktop (the props are already hidden by embed)
   // First frame without waiting for rAF (it never fires in a hidden document and the stage may still be settling), then
   // again once layout has settled: the 280 x 340 window changes size after fonts and the bar are laid out.
   const redraw = () => { if (ws) { ws.renderNow(); ws.poke(); } };
@@ -128,18 +145,28 @@ try {
   let down = null;
   cv.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
   cv.addEventListener('pointerup', (e) => {
+    if (DESK && desk?.consumeDrag()) { down = null; return; } // the press moved the window: not a click
     if (down && Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) <= 6 && performance.now() - down.t < 600) click();
     down = null;
   });
   ['pointermove', 'pointerdown', 'keydown'].forEach((n) => addEventListener(n, (e) => { if (e.isTrusted) touch(); }, { passive: true }));
-  // when the pointer leaves, the eyes come back to the front (the workshop reads a window pointermove for its gaze)
-  document.documentElement.addEventListener('pointerleave', () => {
-    dispatchEvent(new PointerEvent('pointermove', { clientX: innerWidth / 2, clientY: innerHeight * 0.4, pointerType: 'mouse' }));
-  });
+  // when the pointer leaves, the eyes come back to the front (the workshop reads a window pointermove for its gaze).
+  // In the Mac app the native side keeps sending the cursor, so the eyes keep following it instead.
+  if (!DESK) {
+    document.documentElement.addEventListener('pointerleave', () => {
+      dispatchEvent(new PointerEvent('pointermove', { clientX: innerWidth / 2, clientY: innerHeight * 0.4, pointerType: 'mouse' }));
+    });
+  }
   pomoBtn.addEventListener('click', pomoToggle);
-  document.addEventListener('langchange', () => { pomoView(); if (bubble) bubbleTxt.textContent = t(speechKey(bubble.cat, bubble.idx)); });
+  document.addEventListener('langchange', () => { pomoView(); if (bubble) bubbleTxt.textContent = t(bubble.key); });
   addEventListener('resize', () => { if (bubbleEl.classList.contains('on')) placeBubble(); });
   addEventListener('pagehide', dispose, { once: true });
+  if (DESK) { // toolbar, menu, drag, hit rectangles and window.bolDesk; a failure here leaves the bot running without them
+    try {
+      const { initDesk } = await import('./companion-desk.js?v=3');
+      desk = initDesk({ ws, canvas: cv, bubbleEl, mock: q.get('mock') === '1', size: q.get('size'), pomodoro: deskPomodoro, pomoPhase: () => pomo.phase, hideBubble, sayKey, log });
+    } catch (err) { console.error(err); }
+  }
   pomoView();
 } catch (err) {
   console.error(err);

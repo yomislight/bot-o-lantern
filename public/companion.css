@@ -12,3 +12,50 @@ body.companion .bubble{max-width:200px;padding:8px 11px;font-size:12.5px;line-he
 .pomo[aria-pressed="true"]{background:#FF7A1A;border-color:#FF7A1A;color:#1E1630}
 .pomo:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .note{margin:0;font-size:10px;line-height:1.2;color:var(--mute)}
+
+/* ---------- desktop pet (companion.html?desk=1, the macOS app): transparent page, toolbar, menu. Nothing here applies without html.desk ---------- */
+html.desk,html.desk:has(body.companion){background:transparent}
+html.desk body.companion{--top:72px;--bar:44px;-webkit-user-select:none;user-select:none;cursor:default}
+html.desk body.companion,html.desk body.companion[data-kind]{background:none}
+html.desk body.companion[data-size="s"]{--top:62px;--bar:40px}
+html.desk body.companion[data-size="l"]{--top:84px;--bar:48px}
+html.desk body.companion #stage{inset:var(--top) 0 var(--bar) 0}
+html.desk body.companion #stage canvas{cursor:grab}
+html.desk body.companion #stage canvas:active{cursor:grabbing}
+html.desk body.companion .bar,html.desk body.companion .note{display:none}
+html.desk body.companion .bubble{max-width:min(200px,calc(100vw - 16px));cursor:default}
+html.desk body.companion .bubble.on{pointer-events:auto}
+html.desk body.companion[data-size="s"] .bubble{max-width:min(172px,calc(100vw - 16px));padding:7px 10px;font-size:11.5px}
+html.desk body.companion[data-size="l"] .bubble{max-width:250px;font-size:13px}
+.dk-bar{position:fixed;left:50%;bottom:calc((var(--bar) - 34px) / 2);transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:rgba(255,255,255,.95);border:1px solid rgba(30,22,48,.14);box-shadow:0 4px 14px rgba(30,22,48,.2);visibility:hidden}
+.dk-bar.on{visibility:visible}
+.dk-btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:28px;height:28px;padding:0 6px;border-radius:999px;color:#1E1630;font:600 11.5px/1 var(--body,system-ui);font-variant-numeric:tabular-nums;cursor:pointer}
+.dk-btn svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.dk-btn:hover{background:rgba(125,60,255,.12)}
+.dk-btn[aria-pressed="true"],.dk-btn[aria-expanded="true"]{background:#FF7A1A;color:#1E1630}
+.dk-btn:focus-visible{outline:2px solid #1E1630;outline-offset:1px;border-radius:999px;box-shadow:0 0 0 4px rgba(125,60,255,.45)}
+.dk-time:empty{display:none}
+.dk-menu{position:fixed;left:50%;bottom:calc(var(--bar) + 2px);transform:translateX(-50%);z-index:40;box-sizing:border-box;width:max-content;min-width:156px;max-width:calc(100vw - 16px);max-height:calc(100vh - var(--bar) - 8px);overflow:auto;padding:5px;border-radius:12px;background:#fff;color:#1E1630;border:1px solid rgba(30,22,48,.14);box-shadow:0 8px 24px rgba(30,22,48,.22);font:500 12px/1.2 var(--body,system-ui)}
+.dk-h{padding:3px 8px 2px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#6B5E80}
+.dk-item{display:flex;align-items:center;gap:6px;width:100%;min-height:26px;padding:0 8px;border-radius:7px;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.dk-item:hover{background:rgba(125,60,255,.12)}
+.dk-item:focus-visible{outline:2px solid #1E1630;outline-offset:-2px;border-radius:7px;box-shadow:none;background:rgba(125,60,255,.12)}
+.dk-tick{width:12px;flex:none;text-align:center;font-size:11px}
+.dk-item[aria-checked="true"] .dk-tick::before{content:"\2713"}
+.dk-item kbd{margin-left:auto;padding-left:10px;font:inherit;font-size:10.5px;color:#6B5E80}
+.dk-sep{border:0;border-top:1px solid rgba(30,22,48,.12);margin:4px 2px}
+.dk-mface{font-size:12px;line-height:1}
+.dk-nat[hidden]{display:none}
+.dk-meters{display:grid;gap:5px;padding:4px 8px 2px}
+.dk-meter{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:6px}
+.dk-ml{font-size:10.5px;color:#6B5E80;white-space:nowrap}
+.dk-track{display:block;height:6px;border-radius:3px;background:rgba(30,22,48,.12);overflow:hidden}
+.dk-track i{display:block;height:100%;width:0;border-radius:3px;background:#FF7A1A}
+#dkMood i{background:#7d3cff}
+.dk-seg{display:flex;gap:2px}
+.dk-sz{flex:1;justify-content:center;padding:0 6px}
+.dk-sz[aria-checked="true"]{background:#FF7A1A}
+.dk-candy{position:fixed;left:0;top:0;width:18px;height:18px;margin:-9px 0 0 -9px;z-index:35;pointer-events:none;visibility:hidden}
+.dk-candy.on{visibility:visible}
+.dk-candy svg{display:block;width:18px;height:18px}
+.dk-candy svg path,.dk-candy svg circle{fill:#FF7A1A;stroke:#1E1630;stroke-width:1.4;stroke-linejoin:round}

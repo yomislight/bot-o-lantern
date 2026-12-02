@@ -27,6 +27,20 @@
     └── steering/             # product.md, tech.md, structure.md
 ```
 
+## Desktop app (macOS, 2026-12-01)
+
+`desktop/mac/` holds a native shell for the desktop pet (spec: `bot-workshop` R21, design §21). It is not deployed and is not part of `public/`.
+
+```
+desktop/mac/
+├── Sources/*.swift    AppDelegate, PetPanel, WebBridge, SchemeHandler, StatusMenu, HotKey, Settings
+├── Info.plist         LSUIElement, app.botolantern.desk, URL scheme botolantern
+├── build.sh           swiftc (arm64 + x86_64) + lipo + .app + ad-hoc codesign; --run opens it
+├── README.md
+└── build/             generated, git-ignored
+```
+The app loads a copy of `public/` (`companion.html?desk=1`) through `bol://app/`. Web side of the feature: `public/companion-desk.js` (loaded only when `desk=1`), plus small additions to `companion.js`, `companion.css`, `companion-core.js`, `workshop.js` and `i18n.js` (`desk.*`). `scripts/brand-scan.mjs` scans `desktop/**` too.
+
 ## Page modes
 
 `robot.js` reads `document.body.dataset.mode`:

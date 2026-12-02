@@ -690,6 +690,96 @@ test('companion i18n: paired keys exist and the pomodoro labels carry {t}', () =
   }
 });
 
+// ---------- desktop pet helpers (property tests, design 21) ----------
+const rectArb = fc.record({ x: fc.double({ min: -300, max: 700, noNaN: true }), y: fc.double({ min: -300, max: 700, noNaN: true }), w: fc.double({ min: -50, max: 600, noNaN: true }), h: fc.double({ min: -50, max: 600, noNaN: true }) });
+const winArb = fc.record({ w: fc.integer({ min: 1, max: 600 }), h: fc.integer({ min: 1, max: 600 }) });
+const CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const codeArb = fc.string({ unit: fc.constantFrom(...CODE_CHARS), minLength: 1, maxLength: 64 });
+
+test('desk drag: exceedsDrag is symmetric and means a distance over the threshold', () => {
+  fc.assert(fc.property(fc.integer({ min: -40, max: 40 }), fc.integer({ min: -40, max: 40 }), (dx, dy) => {
+    assert.equal(companion.exceedsDrag(dx, dy), companion.exceedsDrag(-dx, -dy));
+    assert.equal(companion.exceedsDrag(dx, dy), companion.exceedsDrag(dy, dx));
+    assert.equal(companion.exceedsDrag(dx, dy), Math.hypot(dx, dy) > companion.DRAG_PX);
+  }));
+  assert.equal(companion.exceedsDrag(4, 0), false); // exactly 4 px is still a click
+  assert.equal(companion.exceedsDrag(5, 0), true);
+  assert.equal(companion.exceedsDrag(0, 0), false);
+});
+
+test('desk hit rects: normRects gives integers inside the window, drops empties, is idempotent and keeps every covered point', () => {
+  fc.assert(fc.property(fc.array(rectArb, { maxLength: 4 }), winArb, (list, win) => {
+    const out = companion.normRects(list, win.w, win.h);
+    assert.ok(out.length <= 8);
+    for (const r of out) {
+      assert.ok([r.x, r.y, r.w, r.h].every(Number.isInteger));
+      assert.ok(r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x + r.w <= win.w && r.y + r.h <= win.h);
+    }
+    assert.deepEqual(companion.normRects(out, win.w, win.h), out);
+    assert.ok(companion.sameRects(out, companion.normRects(list, win.w, win.h)));
+    // rounding goes outwards: the top-left corner of any input rectangle that lies in the window is still covered
+    for (const r of list) {
+      if (!(r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x < win.w && r.y < win.h)) continue;
+      assert.ok(out.some((o) => r.x >= o.x && r.x < o.x + o.w && r.y >= o.y && r.y < o.y + o.h), 'corner covered');
+    }
+  }));
+  assert.deepEqual(companion.normRects([{ x: 1.2, y: 2.7, w: 10.1, h: 5 }], 100, 100), [{ x: 1, y: 2, w: 11, h: 6 }]);
+  assert.deepEqual(companion.normRects([{ x: NaN, y: 0, w: 5, h: 5 }, null, { x: 0, y: 0, w: 0, h: 5 }], 100, 100), []);
+  assert.deepEqual(companion.normRects('nope', 100, 100), []);
+});
+
+test('desk hit rects: sameRects tells a changed rectangle from a repeat', () => {
+  fc.assert(fc.property(fc.array(rectArb, { minLength: 1, maxLength: 4 }), (list) => {
+    const a = companion.normRects(list, 700, 700);
+    assert.ok(companion.sameRects(a, a.map((r) => ({ ...r }))));
+    if (a.length) {
+      const b = a.map((r) => ({ ...r }));
+      b[0].w += 1;
+      assert.equal(companion.sameRects(a, b), false);
+      assert.equal(companion.sameRects(a, a.slice(1)), false);
+    }
+  }));
+});
+
+test('desk link: a valid code gives a botolantern link that parses back, anything else gives null', () => {
+  fc.assert(fc.property(codeArb, (code) => {
+    assert.equal(companion.isDeskCode(code), true);
+    const link = companion.deskLink(code);
+    const u = new URL(link);
+    assert.equal(u.protocol, 'botolantern:');
+    assert.equal(u.hostname, 'bot');
+    assert.equal(u.searchParams.get('b'), code);
+  }));
+  fc.assert(fc.property(fc.string({ minLength: 1, maxLength: 20 }), fc.constantFrom(' ', '/', '?', '&', '#', '.', '%', '\u00e9', '\n'), (s, bad) => {
+    assert.equal(companion.isDeskCode(s + bad), false);
+    assert.equal(companion.deskLink(s + bad), null);
+  }));
+  assert.equal(companion.isDeskCode(''), false);
+  assert.equal(companion.isDeskCode('a'.repeat(65)), false);
+  assert.equal(companion.isDeskCode('a'.repeat(64)), true);
+  assert.equal(companion.isDeskCode(undefined), false);
+  assert.equal(companion.deskLink(null), null);
+  fc.assert(fc.property(recipeArb, (r) => { // every real build code is accepted
+    assert.equal(companion.isDeskCode(encode(r)), true);
+    assert.equal(companion.deskLink(encode(r)), `botolantern://bot?b=${encode(r)}`);
+  }));
+});
+
+test('desk platform test: Mac yes, other systems no, an iPad posing as a Mac no; sizes fall back to m', () => {
+  for (const p of ['macOS', 'MacIntel', 'MacPPC', 'macintosh']) assert.equal(companion.isMacPlatform(p, 0), true, p);
+  for (const p of ['Win32', 'Windows', 'Linux x86_64', 'Android', 'iPhone', 'iPad', '', undefined, null]) assert.equal(companion.isMacPlatform(p, 0), false, String(p));
+  assert.equal(companion.isMacPlatform('MacIntel', 5), false);
+  assert.equal(companion.isMacPlatform('MacIntel', 1), true);
+  assert.deepEqual(['s', 'm', 'l', 'x', undefined, 'S'].map(companion.deskSize), ['s', 'm', 'l', 'm', 'm', 'm']);
+});
+
+test('desk i18n: desk.* keys exist in zh and en with the same key set', () => {
+  const keys = (lang) => Object.keys(STR[lang]).filter((k) => k.startsWith('desk.')).sort();
+  assert.deepEqual(keys('zh'), keys('en'));
+  assert.ok(keys('en').length >= 15);
+  for (const lang of ['zh', 'en']) for (const k of keys(lang)) assert.ok(STR[lang][k] && !STR[lang][k].includes('!'), `${lang} ${k}`);
+});
+
 test('emotion: idleSleep option moves the sleepy threshold (default 25 s, companion 60 s)', () => {
   const a = emotion.createEmotion(), b = emotion.createEmotion({ idleSleep: 60 });
   a.touch(0); b.touch(0);
@@ -698,4 +788,147 @@ test('emotion: idleSleep option moves the sleepy threshold (default 25 s, compan
   assert.equal(b.idleDue(59.9), false);
   assert.equal(b.idleDue(60), true);
   assert.equal(emotion.createEmotion({ idleSleep: -1 }).msToSleep(0), emotion.IDLE_SLEEP * 1000); // bad value falls back
+});
+
+// ---------- desktop pet: fullness and mood (design 21.14) ----------
+const MIN = 60000;
+const petArb = fc.record({ fullness: fc.double({ min: 0, max: 100, noNaN: true }), mood: fc.double({ min: 0, max: 100, noNaN: true }), at: fc.integer({ min: 1, max: 2e12 }) });
+const gapArb = fc.integer({ min: 0, max: 3 * 24 * 60 * MIN }); // up to three days
+const inRange = (p) => p.fullness >= 0 && p.fullness <= 100 && p.mood >= 0 && p.mood <= 100;
+const emojiRe = /\p{Extended_Pictographic}/u;
+
+test('pet decay: values stay in 0..100, never rise, and fall monotonically with elapsed time', () => {
+  fc.assert(fc.property(petArb, gapArb, gapArb, (p, a, b) => {
+    const [t1, t2] = a <= b ? [a, b] : [b, a];
+    const d1 = companion.decayPet(p, p.at + t1), d2 = companion.decayPet(p, p.at + t2);
+    assert.ok(inRange(d1) && inRange(d2));
+    assert.ok(d1.fullness <= p.fullness + 1e-9 && d1.mood <= p.mood + 1e-9);
+    assert.ok(d2.fullness <= d1.fullness + 1e-9 && d2.mood <= d1.mood + 1e-9, 'longer gap, lower or equal values');
+    assert.equal(d2.at, p.at + t2);
+  }));
+  const p = { fullness: 80, mood: 80, at: 1000 };
+  assert.deepEqual(companion.decayPet(p, 1000), p);
+  assert.deepEqual(companion.decayPet(p, 500), p, 'a clock that went back changes nothing');
+  assert.ok(Math.abs(companion.decayPet(p, 1000 + 6 * MIN).fullness - 79) < 1e-9, 'fullness: -1 per 6 min');
+  assert.ok(Math.abs(companion.decayPet(p, 1000 + 10 * MIN).mood - 79) < 1e-9, 'mood: -1 per 10 min while fed');
+  const hungry = { fullness: 20, mood: 80, at: 1000 };
+  assert.ok(Math.abs(companion.decayPet(hungry, 1000 + 10 * MIN).mood - 78) < 1e-9, 'mood falls twice as fast below 30');
+});
+
+test('pet decay over two intervals equals decay over their sum', () => {
+  fc.assert(fc.property(petArb, gapArb, gapArb, (p, a, b) => {
+    const two = companion.decayPet(companion.decayPet(p, p.at + a), p.at + a + b);
+    const one = companion.decayPet(p, p.at + a + b);
+    assert.ok(Math.abs(two.fullness - one.fullness) < 1e-6, `fullness ${two.fullness} vs ${one.fullness}`);
+    assert.ok(Math.abs(two.mood - one.mood) < 1e-6, `mood ${two.mood} vs ${one.mood}`);
+    assert.equal(two.at, one.at);
+  }));
+});
+
+test('pet feed and pat: in range, feeding never lowers fullness, over 90 is refused, pat only raises mood', () => {
+  fc.assert(fc.property(petArb, (p) => {
+    const f = companion.feedPet(p), a = companion.patPet(p);
+    assert.ok(inRange(f) && inRange(a));
+    assert.ok(f.fullness >= p.fullness && f.mood === p.mood && f.at === p.at);
+    assert.ok(a.mood >= p.mood && a.fullness === p.fullness && a.at === p.at);
+    if (companion.canFeed(p)) assert.equal(f.fullness, Math.min(100, p.fullness + 25)); else assert.equal(f.fullness, p.fullness);
+    assert.equal(companion.canFeed(p), p.fullness <= 90);
+    assert.equal(a.mood, Math.min(100, p.mood + 15));
+  }));
+  assert.equal(companion.feedPet({ fullness: 91, mood: 5, at: 1 }).fullness, 91);
+  assert.equal(companion.feedPet({ fullness: 90, mood: 5, at: 1 }).fullness, 100);
+});
+
+test('pet mood face follows mood in four steps and sanitizePet repairs bad data', () => {
+  assert.deepEqual([100, 75, 74.9, 50, 49.9, 25, 24.9, 0].map(companion.moodFace), ['\u{1F604}', '\u{1F604}', '\u{1F642}', '\u{1F642}', '\u{1F610}', '\u{1F610}', '\u{1F97A}', '\u{1F97A}']);
+  fc.assert(fc.property(fc.anything(), fc.integer({ min: 1, max: 2e12 }), (raw, now) => {
+    const s = companion.sanitizePet(raw, now);
+    assert.ok(inRange(s) && Number.isFinite(s.at) && s.at <= now && s.at > 0);
+  }));
+  assert.deepEqual(companion.sanitizePet(null, 5000), { fullness: 70, mood: 70, at: 5000 });
+  assert.equal(companion.sanitizePet({ fullness: 500, mood: -4, at: 99999 }, 5000).at, 5000, 'a time in the future is pulled back to now');
+});
+
+test('pet needs: hungry before lonely, each at most once per 20 min, never during focus', () => {
+  const hungry = { fullness: 10, mood: 10, at: 1 }, lonely = { fullness: 80, mood: 10, at: 1 }, fine = { fullness: 80, mood: 80, at: 1 };
+  assert.equal(companion.needDue(hungry, {}, 1e9), 'hungry');
+  assert.equal(companion.needDue(lonely, {}, 1e9), 'lonely');
+  assert.equal(companion.needDue(fine, {}, 1e9), null);
+  assert.equal(companion.needDue(hungry, {}, 1e9, true), null);
+  assert.equal(companion.needDue(hungry, { hungry: 1e9 - 1 }, 1e9), 'lonely', 'hungry waits, lonely is next');
+  assert.equal(companion.needDue(hungry, { hungry: 1e9 - 1, lonely: 1e9 - 1 }, 1e9), null);
+  assert.equal(companion.needDue(hungry, { hungry: 1e9 - 20 * MIN }, 1e9), 'hungry');
+  fc.assert(fc.property(petArb, fc.integer({ min: 0, max: 40 * MIN }), fc.boolean(), (p, since, focus) => {
+    const now = 1e12;
+    const kind = companion.needDue(p, { hungry: now - since, lonely: now - since }, now, focus);
+    if (focus || since < 20 * MIN) assert.equal(kind, null);
+    if (kind === 'hungry') assert.ok(p.fullness < 25);
+    if (kind === 'lonely') assert.ok(p.mood < 25 && p.fullness >= 25);
+  }));
+});
+
+test('pet lines: pickOf stays in 1..n and never repeats the last line', () => {
+  fc.assert(fc.property(fc.double({ min: 0, max: 0.9999999, noNaN: true }), fc.integer({ min: 1, max: 12 }), fc.integer({ min: 0, max: 12 }), (r, n, last) => {
+    const i = companion.pickOf(() => r, n, last);
+    assert.ok(Number.isInteger(i) && i >= 1 && i <= n);
+    if (n > 1) assert.notEqual(i, last);
+  }));
+  assert.equal(companion.pickOf(() => NaN, 4, 0), 1);
+});
+
+test('pet stroke: a steady move or jitter never counts, a back-and-forth does, and a pause starts it over', () => {
+  const run = (xs, step = 100) => { const s = companion.createStroke(); let n = 0; xs.forEach((x, i) => { if (s.move(x, i * step)) n++; }); return n; };
+  fc.assert(fc.property(fc.integer({ min: 1, max: 40 }), fc.integer({ min: 0, max: 20 }), (n, d) => {
+    const mono = Array.from({ length: n }, (_, i) => i * (d + 1));
+    assert.equal(run(mono), 0, 'monotonic');
+    assert.equal(run(Array.from({ length: 30 }, (_, i) => (i % 2) * 5)), 0, 'jitter under 6 px');
+  }));
+  assert.equal(run([0, 20, 0, 20, 0, 20]), 1);
+  assert.equal(run([0, 20, 0, 20, 0, 20], 450), 0, 'a pause over 0.4 s starts it over');
+  assert.equal(run(Array.from({ length: 12 }, (_, i) => (i % 2) * 20)), 2, 'it starts over after each stroke');
+  const s = companion.createStroke();
+  assert.equal(s.move(NaN, 0), false);
+});
+
+test('pet i18n: pet.* lines match PET_LINES in zh and en, no exclamation marks, emoji at the end; every speech line has emoji', () => {
+  for (const lang of ['zh', 'en']) {
+    for (const [cat, n] of Object.entries(companion.PET_LINES)) {
+      const seen = new Set();
+      for (let i = 1; i <= n; i++) {
+        const s = STR[lang][`pet.${cat}.${i}`];
+        assert.ok(typeof s === 'string' && s.length > 0 && s.length <= 120, `${lang} pet.${cat}.${i}`);
+        assert.ok(!/[!\uFF01]/.test(s), `${lang} pet.${cat}.${i} has an exclamation mark`);
+        assert.ok(emojiRe.test(s), `${lang} pet.${cat}.${i} has no emoji`);
+        assert.ok(!seen.has(s), `${lang} pet.${cat}.${i} repeats`);
+        seen.add(s);
+      }
+      assert.equal(STR[lang][`pet.${cat}.${n + 1}`], undefined, `${lang} pet.${cat} has a stray line`);
+    }
+    for (const cat of speech.CATS) for (let i = 1; i <= speech.LINES; i++) assert.ok(emojiRe.test(STR[lang][speech.speechKey(cat, i)]), `${lang} speech.${cat}.${i} has no emoji`);
+  }
+  const keys = (lang) => Object.keys(STR[lang]).filter((k) => k.startsWith('pet.')).sort();
+  assert.deepEqual(keys('en'), keys('zh'));
+  assert.equal(keys('en').length, 29);
+});
+
+test('pet trick: the picker returns one of the five and never the previous one; a trick adds 8 mood and nothing else', () => {
+  assert.deepEqual([...companion.TRICKS], ['spin', 'spark', 'ghost', 'startle', 'glow']);
+  fc.assert(fc.property(fc.double({ min: 0, max: 0.9999999, noNaN: true }), fc.oneof(fc.constantFrom('', ...companion.TRICKS), fc.string()), (r, last) => {
+    const k = companion.pickTrick(() => r, last);
+    assert.ok(companion.TRICKS.includes(k));
+    assert.notEqual(k, last);
+  }));
+  // a long run with a real PRNG never repeats, and every trick shows up
+  const rnd = bots.mulberry32(7);
+  let prev = '';
+  const seen = new Set();
+  for (let i = 0; i < 400; i++) { const k = companion.pickTrick(rnd, prev); assert.notEqual(k, prev); seen.add(k); prev = k; }
+  assert.equal(seen.size, 5);
+  assert.ok(companion.TRICKS.includes(companion.pickTrick(() => NaN)));
+  fc.assert(fc.property(petArb, (p) => {
+    const q = companion.trickPet(p);
+    assert.ok(inRange(q) && q.fullness === p.fullness && q.at === p.at);
+    assert.equal(q.mood, Math.min(100, p.mood + 8));
+  }));
+  assert.equal(companion.PET_LINES.trick, 6);
 });

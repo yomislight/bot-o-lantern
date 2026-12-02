@@ -17,7 +17,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { KINDS, SLOTS, WARDROBE, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf, itemId } from './bots.js?v=5';
-import { t } from './i18n.js?v=15';
+import { t } from './i18n.js?v=18';
 import { createEmotion, POOL, ICONS } from './emotion.js?v=2';
 import { buildItem, preloadItems, itemReady as glbReady, idleStep, hasIdle, FIT, ANCHOR_K } from './wardrobe.js?v=2';
 
@@ -686,6 +686,7 @@ export async function createWorkshop(container, opts = {}) {
   let time = 0, phase = 0, raf = 0, alive = true, running = false, paused = false, lastActive = 0, camDirty = true;
   let yaw = 0, pitch = 0, stepK = 0, stepGoal = 0, popT = 1;
   let hopY = 0, hopV = 0, landK = 0, flashT = 1, iconA = 0, iconShown = -1;
+  let chompT = 9; // seconds since the last chomp(); 9 = none running (a chomp lasts 0.5 s)
   let lastClickMs = -1e9; // double click detection
   const MC = new Float32Array(MOOD[0]); // eased mood values
   const gaze = { x: 0, y: 0, touch: false };
@@ -1286,6 +1287,9 @@ export async function createWorkshop(container, opts = {}) {
       }
       landK = Math.max(0, landK - dt * 5);
       if (landK > 0) busy = true;
+      // chomp (desktop pet feeding): a quick head bob that dies away over 0.5 s
+      let chomp = 0;
+      if (chompT < 0.5) { chomp = 0.16 * Math.abs(Math.sin(chompT * Math.PI * 6)) * (1 - chompT * 2); chompT += dt; busy = true; }
 
       // claim: bot steps forward, head pops up once and settles (reduced motion: snap)
       stepK = rm ? stepGoal : lerp(stepK, stepGoal, 1 - Math.exp(-dt * 4));
@@ -1312,7 +1316,7 @@ export async function createWorkshop(container, opts = {}) {
       const yawOld = yaw, pitchOld = pitch;
       yaw = lerp(yaw, ty, fy); pitch = lerp(pitch, tp, fy);
       if (Math.abs(yaw - yawOld) + Math.abs(pitch - pitchOld) > 0.0004) busy = true;
-      sl.head.anim.rotation.set(rm ? 0 : pitch + MC[0] + emoPose.pitch, rm ? 0 : yaw + emoPose.yaw, rm ? 0 : MC[1] + emoPose.roll);
+      sl.head.anim.rotation.set(rm ? 0 : pitch + MC[0] + emoPose.pitch + chomp, rm ? 0 : yaw + emoPose.yaw, rm ? 0 : MC[1] + emoPose.roll);
       if (!sl.head.tw) {
         const pop = popT < 1 ? Math.sin(popT * Math.PI) : 0;
         sl.head.anim.scale.setScalar(1 + 0.06 * pop);
@@ -1615,6 +1619,8 @@ export async function createWorkshop(container, opts = {}) {
     },
     // lab hooks
     hop,
+    // desktop pet feeding: a short head bob (none under reduced motion)
+    chomp() { if (!reduced()) chompT = 0; poke(); },
     pulse() { hop(); flashT = 0; startSeam(R.slots.body); emit('stitch'); },
     resetView() { oAzg = 0; oElg = 0.12; oZg = 1; poke(); },
     setLeverEnabled(on) { leverOn = !!on; },
@@ -1629,6 +1635,31 @@ export async function createWorkshop(container, opts = {}) {
       out.x = (_hs.x * 0.5 + 0.5) * W + labRect.l;
       out.y = (-_hs.y * 0.5 + 0.5) * H + labRect.t;
       return out;
+    },
+    // desktop pet: the viewport rectangle (px) of the eased worn-fit box, written into `out` ({x, y, w, h}). Read-only, no allocation.
+    // The native window uses it as the bot's hit area. It ignores the hop, so callers pad it.
+    // fit.hh is the FULL height of the box (wornFit, placeCamera and viewFor all use it that way) and fit.hw the half width.
+    botScreen(out) {
+      if (!R || W < 2) { out.x = out.y = out.w = out.h = 0; return out; }
+      camera.updateMatrixWorld();
+      const hw = fitC.hw, zw = fitC.hw * 0.5, y0 = fitC.cy - fitC.hh * 0.5, y1 = fitC.cy + fitC.hh * 0.5;
+      let x0 = 1e9, x1 = -1e9, yy0 = 1e9, yy1 = -1e9;
+      for (let i = 0; i < 8; i++) {
+        _hs.set(i & 1 ? hw : -hw, i & 2 ? y1 : y0, i & 4 ? zw : -zw).project(camera);
+        const px = (_hs.x * 0.5 + 0.5) * W + labRect.l, py = (-_hs.y * 0.5 + 0.5) * H + labRect.t;
+        if (px < x0) x0 = px; if (px > x1) x1 = px;
+        if (py < yy0) yy0 = py; if (py > yy1) yy1 = py;
+      }
+      out.x = x0; out.y = yy0; out.w = x1 - x0; out.h = yy1 - yy0;
+      return out;
+    },
+    // desktop pet: aim the eyes at a viewport point (it may lie outside the canvas, even outside the window), same clamping as a
+    // pointer move. Unlike a pointermove it is not user input, so it does not restart the idle-sleep timer.
+    gazeAt(x, y) {
+      if (!(Number.isFinite(x) && Number.isFinite(y))) return;
+      gaze.touch = false;
+      setGaze({ clientX: x, clientY: y });
+      poke();
     },
     poke,
     // pre-rendered cards for the character picker (one transparent canvas per kind)

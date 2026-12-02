@@ -303,3 +303,135 @@ Authored without a shell or a browser. `node --check`, `cd tests && npm test`, t
 ### 20.10 Follow-ups (2026-12-01, from Claude Code screenshots)
 - Icon clamp (`workshop.js`, `clampBelowHeader`): the 84 / 100 px header margin now applies only on the landing (`view`); lab, companion, embed and verify keep each icon's top edge 8 px inside the canvas top, so §20.4 is superseded outside the landing.
 - Claim sheet bar (`build.css`, max-width 900 px): `.claim-actions` extends into the sheet's bottom padding (`--pb`) so it sits flush with the visible sheet edge, with its opaque background and the buttons in the same place.
+
+## 21. Desktop pet for macOS (2026-12-01)
+Requirement: R21. Authored without a shell, a compiler or a Mac: nothing here has been compiled or run. Task 1i-12 (Claude Code) compiles, runs and takes screenshots.
+
+### 21.1 Architecture
+```
+desktop/mac/  (Swift, AppKit + WebKit + ServiceManagement + Carbon, no packages)
+  Sources/AppDelegate.swift   launch, owns everything, 30 Hz timer, deep links, hide/show, persistence glue
+  Sources/PetPanel.swift      NSPanel (borderless, nonactivating, floating) and the transparent WKWebView
+  Sources/WebBridge.swift     WKScriptMessageHandler "bol" (JS to native) and the evaluateJavaScript calls (native to JS)
+  Sources/SchemeHandler.swift WKURLSchemeHandler for bol://app/<path>, reads Contents/Resources/web
+  Sources/StatusMenu.swift    status bar item "🎃" and its menu
+  Sources/HotKey.swift        Carbon RegisterEventHotKey, ⌥⌘B
+  Sources/Settings.swift      UserDefaults, size table, code validation, the small en/zh string table, LAB_URL
+  Info.plist, build.sh, README.md
+public/companion.html?b=<code>&desk=1&size=s|m|l&lang=en|zh      the page inside the panel
+public/companion-desk.js      desk module: toolbar, menu, drag, hit rects, window.bolDesk. Loaded with a dynamic import only when desk=1
+public/companion.js           the normal companion; a few `DESK` branches, nothing else changes
+```
+The web view loads `bol://app/companion.html?...`. The scheme handler maps the path to `Contents/Resources/web/<path>` (a copy of `public/` made by `build.sh`), rejects any path that leaves that folder, sends the MIME type, `Content-Length` and `Access-Control-Allow-Origin: *`, and answers 404 for a missing file. Files are read synchronously on the main thread (small, local, memory-mapped), which avoids the stop-task race. The importmap, workshop GLBs and fonts load as on the web: three.js and Draco from jsDelivr, fonts from the font host the other pages already use. Dev override: `BOL_BASE_URL` (environment) or the `baseURL` user default, for example `http://127.0.0.1:4330/`, replaces `bol://app/`; `Info.plist` allows local-network HTTP for that (`NSAllowsLocalNetworking`) and nothing else.
+
+### 21.2 Window
+`NSPanel` with `.borderless` and `.nonactivatingPanel`; `isFloatingPanel`, `level = .floating`, `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]`, `backgroundColor = .clear`, `isOpaque = false`, `hasShadow = false`, `hidesOnDeactivate = false`, `becomesKeyOnlyIfNeeded`. The `WKWebView` fills the content view, `setValue(false, forKey: "drawsBackground")` and `underPageBackgroundColor = .clear`, `acceptsFirstMouse` is true (the app is never active, so the first click must count), and the web view's own context menu is emptied. Sizes S 200x260, M 260x340 (default), L 340x440 points. A size change keeps the bottom centre of the panel fixed, then keeps the panel on screen. First run: bottom-right of `NSScreen.main.visibleFrame`, 24 pt in.
+
+### 21.3 Messages
+JS to native, `webkit.messageHandlers.bol.postMessage(obj)`, handled in `WebBridge.swift`:
+
+| `type` | fields | effect |
+|---|---|---|
+| `ready` | | page is up: native replies with `set(...)`, resets the cursor cache, re-sends the cursor |
+| `drag` | `phase` start / move / end, `sx`, `sy` (`e.screenX`, `e.screenY`, CSS px) | window follows the cursor, see 21.5 |
+| `hit` | `rects: [{x, y, w, h}]` (CSS px, window-relative, top-left origin) | replaces the hit list used by click-through |
+| `hide` | | `orderOut`, remember `hidden` |
+| `quit` | | terminate |
+| `size` | `size` s / m / l | resize the panel, persist, echo `set({size})` |
+| `login` | `on` | `SMAppService.mainApp.register()` or `unregister()`, then echo the real status with `set({login})` |
+| `openLab` | | open `LAB_URL` in the default browser |
+| `pomo` | `on` | added to the owner's list: keeps the status menu's Start / Stop Pomodoro label in step with the page (the page also ends a cycle by itself) |
+
+Native to JS, `evaluateJavaScript("window.bolDesk && window.bolDesk.<call>")`; unknown or early calls do nothing:
+- `set({size, login, hotkey: '⌥⌘B', native: true})`: sent on `ready` and after every size or login change; any subset of keys is allowed.
+- `pointer(x, y)`: window-relative CSS px, y down, may be negative or beyond the window. Sent from the 30 Hz timer only when the value changed.
+- `pomodoro(on)`: `true` starts, `false` stops, no argument toggles.
+
+Why one more message: the status menu needs to know whether a pomodoro is running, and the page can end one on its own (focus, break, off).
+
+### 21.4 Click-through, hover and eyes
+- `AppDelegate` runs a 30 Hz `Timer` (common run-loop modes). Each tick: `NSEvent.mouseLocation` (no permission needed), converted to window space `(x - frame.minX, frame.maxY - y)`; `panel.ignoresMouseEvents = !(dragging || any hit rect inset by -6 contains it)`. The hit list starts empty, so a page that fails to load leaves a fully click-through, invisible window instead of a blocking one.
+- A click-through window receives no `mouseExited` and no moves, so the page cannot rely on DOM hover to hide its toolbar. In desk mode the page therefore decides hover from the same `pointer(x, y)` calls (and from DOM `pointermove` when it runs in a normal browser): inside the bot box or the visible toolbar means hover; leaving starts the 1.2 s hide timer.
+- Eyes: the workshop reads the gaze from a window `pointermove`, which is clamped to ±1.5 of the canvas and also counts as input (`onAct`, which would stop the 60 s sleep for as long as the cursor moves anywhere on the Mac). So `pointer(x, y)` does not dispatch an event. It calls a new read-write accessor `ws.gazeAt(x, y)` (workshop.js) that writes the gaze with the same clamping and calls `poke()`. Cost: the render loop runs while the cursor moves and stops 2 s after it rests, as it does today for pointer moves in the lab. No new per-frame work.
+- 60 s idle sleep keeps its meaning: only real events inside the window (`isTrusted`) wake the bot.
+
+### 21.5 Drag
+`pointerdown` on the canvas stores `clientX/Y` and `screenX/Y` and captures the pointer. The first move with a distance over 4 px (`exceedsDrag`, companion-core.js) posts `drag start` with the press position, then `drag move` for every move; `pointerup` or `pointercancel` posts `drag end`. A drag swallows the click: `companion.js` asks `bolDesk`'s `consumeDrag()` before it calls `click()`.
+Native keeps the grab point under the cursor by using the **delta** of the screen coordinates: `origin = origin0 + (sx - sx0, -(sy - sy0))`. WebKit reports `screenY` downward from the top of the primary screen and AppKit counts upward from the bottom, so only the sign of the vertical delta needs flipping and no screen height is involved. That makes the maths independent of the monitor layout (a second display above or left of the primary one gives negative origins, which this handles unchanged). On `end` the origin is saved. During a drag the timer keeps `ignoresMouseEvents = false`.
+Keep on screen: after a drag, a size change and on `NSApplication.didChangeScreenParametersNotification`, if less than half of the panel lies inside the visible frame of the screen it overlaps most (or the main screen), the panel moves into that frame.
+
+### 21.6 Page layout (desk mode)
+- `<html>` gets class `desk` from a three-line inline script in `<head>` (before the first paint, so there is no pastel flash), and `body[data-size]` carries `s|m|l`. CSS: `html.desk` and `body.companion` are transparent, `.bar` and `#note` are hidden, `#stage` is inset by `--top` (room for the bubble: 62 / 72 / 84 px) and `--bar` (toolbar row: 40 / 44 / 48 px), so the bot is framed by the existing worn-fit camera in the middle of the window. Text is not selectable and the context menu is suppressed.
+- Transparency: the renderer already has `alpha: true` and clear alpha 0. The lab theme's bloom composite (`mixPass`) already preserves alpha (`max(b.a, glow)` for halos over empty pixels) and `OutputPass` keeps it, so **bloom stays on** in desk mode. Stage props are already hidden by `embed: true`; the contact shadow blob is hidden with `ws.setStage(false)`. Nothing is added to the scene.
+- Toolbar: `<div class="dk-bar" role="toolbar">` with three buttons (inline SVG, `aria-label`, `title`): Talk calls the same function as a click, Pomodoro toggles and shows `m:ss` while running, More opens `<div class="dk-menu" role="menu">`: Size (radio items), Launch at login (checkbox item), Change bot…, Hide (shows the hotkey), Quit. The bar is `visibility: hidden` when not shown (no fade, so reduced motion needs nothing). Tab shows it, Escape closes the menu. The More button and the menu are not built without the native shell (`webkit.messageHandlers.bol`), unless `?mock=1`, which fakes the shell and logs the posted messages to the console for browser tests.
+- Bubble: `pointer-events: auto` in desk mode (it is a hit rect), a click dismisses it.
+- Hit rects: bot box, visible toolbar, visible bubble, open menu. The bot box comes from a new read-only accessor `ws.botScreen(out)` (workshop.js): the eight corners of the eased worn-fit box (`fitC`: `hw`, `cy ± hh`) projected with the current camera, as a viewport rectangle; `companion-desk.js` pads it by 8 px (the hop). `normRects(list, w, h)` (companion-core.js) rounds outwards, clamps to the window and drops empty rectangles; `sameRects` suppresses repeats; a trailing timer allows at most 10 posts per second. Triggers: resize, bubble class changes (MutationObserver), bar and menu changes, window `redraw` timers, and a 1 s safety interval.
+- `window.bolDesk = { set(o), pointer(x, y), pomodoro(on), consumeDrag() }`.
+
+### 21.7 Deep links, persistence, login
+- `CFBundleURLTypes` registers `botolantern`. `application(_:open:)` handles `botolantern://bot?b=<code>`, `show`, `hide`, `toggle`. A URL that arrives before launch has finished is queued. The code must match `^[A-Za-z0-9_-]{1,64}$` (`Settings.isValidCode`, and the same pattern in `isDeskCode` for the lab) or the URL is ignored. A valid code is saved, the page reloads, the panel shows. A build code is 6 characters, so the 64 limit leaves room.
+- UserDefaults keys: `code`, `size`, `originX`, `originY`, `hidden`, and the optional `baseURL`.
+- Launch at login: `SMAppService.mainApp` (macOS 13). An ad-hoc signed app can be refused by the system; the error is logged and the checkmark follows the real status.
+- Strings: `Settings.swift` holds a small en/zh table; `zh` when `Locale.preferredLanguages.first` starts with `zh`.
+- Global hotkey: Carbon `RegisterEventHotKey` (key code 11 = B, `cmdKey | optionKey`) on the application event target. It needs no permission prompt. If the combination is taken, registration fails, the app logs it and carries on without the hotkey.
+
+### 21.8 Lab button (`build.html`, `build.js`, `i18n.js`)
+`<a class="cbtn" id="macBtn" hidden>` after "Take it home" in `.claim-actions`, and a one-line `<p class="claim-note" id="macHint">`. `renderClaim()` sets `href = deskLink(encode(claimed.recipe))` (companion-core.js; null when the code is invalid) and shows both only when `isMacPlatform(navigator.userAgentData?.platform || navigator.platform, navigator.maxTouchPoints)` is true. The hint says the link needs the Mac app and points to the repository README.
+
+### 21.9 Build
+`desktop/mac/build.sh` (bash, `set -euo pipefail`, `cd` to its own folder): `swiftc -O -parse-as-library` for `arm64-apple-macos13.0` and `x86_64-apple-macos13.0`, `lipo -create`, `Contents/{MacOS,Resources/web}`, `Info.plist`, `rsync` of `../../public/`, `codesign --force --deep -s -`, prints the `.app` path. `--run` kills a running copy and opens the new one. `desktop/mac/build/` is in `.gitignore`.
+
+### 21.10 Kiro usage
+Hook `.kiro/hooks/swift-typecheck.json` runs `xcrun swiftc -typecheck desktop/mac/Sources/*.swift -target arm64-apple-macos13` on save of a Swift source. `scripts/brand-scan.mjs` and its hook also scan `desktop/**` (`.swift`, `.plist`, `.sh`, `.md`, `.json`). Property tests in `tests/props.test.mjs` cover `exceedsDrag`, `normRects`, `sameRects`, `isDeskCode`, `deskLink` and `isMacPlatform`.
+
+### 21.11 Versions
+`companion-core.js` 2 (imported by `companion.js`, `companion-desk.js`, `build.js`), `companion-desk.js` 1 (new), `companion.js` 8 (`companion.html`), `companion.css` 2, `workshop.js` 18 (`gazeAt`, `botScreen`; imported by `companion.js`, `build.js`, `landing.js`, `embed.js`), `i18n.js` 16 (imported by `workshop.js`, `companion.js`, `companion-desk.js`, `build.js`, `landing.js`, `embed.js`, `verify.js`, `robot.js`), and the importers that changed only for that: `build.js` 15 (`build.html`), `landing.js` 13 (`index.html`), `embed.js` 14 (`embed.html`), `verify.js` 9 (`verify.html`), `robot.js` 38 (`play.html`, `bt4.html`). `build.css` stays 7: the new lab button and hint reuse `.cbtn` and `.claim-note`.
+
+### 21.12 Known gaps and risks
+- **Import maps need WebKit 16.4, which is macOS 13.3.** On 13.0 to 13.2 the page cannot resolve `three` and the bot does not appear. `LSMinimumSystemVersion` stays 13.0 as asked. Mitigation if needed: a fixed-version import in the desk page, or raise the minimum.
+- Needs a network connection for three.js (CDN), as asked. Offline, the window stays empty and click-through; the status item still works.
+- `screenX/screenY` semantics and `acceptsFirstMouse` / non-activating panel behaviour are from documentation and memory, not tested here.
+- `SMAppService.register()` may fail for an ad-hoc signed app; Gatekeeper may need a right-click Open for a downloaded copy.
+- The hit box is a rectangle, so the transparent corners of the bot box block clicks. A pixel mask would need a read-back and is out of scope.
+- Not verified: everything. See task 1i-12.
+
+### 21.13 Follow-up: click fix, hit box, debug log (owner test, 2026-12-01)
+Requirement: R21.17 to R21.19. Authored without a shell.
+- **Why the toolbar buttons did nothing.** Claude Code's diagnosis: the panel never becomes key (nonactivating panel, `becomesKeyOnlyIfNeeded`, app never active), so WebKit treats every mouse down as the click that activates the window. `pointerdown` still reaches the page (drag works), but the `click` is swallowed. Two layers:
+  - Native (`PetPanel.swift`): `sendEvent(_:)` calls `makeKey()` on a left or right mouse down when the panel is not key, then `super.sendEvent`. A nonactivating panel becomes key without activating the app, so the user's frontmost app stays active. Nothing happens on hover (it would steal typing focus), and the panel resigns key normally when the user clicks elsewhere. `becomesKeyOnlyIfNeeded` is now `false`: it was the setting that told AppKit not to make the panel key on a click.
+  - Page (`companion-desk.js`, `press(el, fn)`): a button or menu item acts on `pointerup` when the primary-button `pointerdown` began on the same element; the `click` that follows is ignored for 400 ms, so an action cannot run twice. A `click` with nothing before it (keyboard, detail 0) still acts. This works even if the native layer fails.
+- **Hit box.** Cause: `ws.botScreen` treated `fit.hh` as a half height. `hh` is the full height (`wornFit` sets it to the box's size in y, and `placeCamera` and `viewFor` use it that way), so the box was twice as tall as the bot and, clamped to the window, ran from the top edge to the bottom. Fixed: the corners are `cy ± hh / 2`, depth is `hw / 2`. `PAD` is 8 px on every side. The mock-mode check is that a 260x340 window posts a bot rectangle clearly shorter than 340.
+- **Debug log.** `Settings.debugLog` is true when the user default `debugLog` is true or `BOL_DEBUG` is `1`. Then `WebBridge` `NSLog`s every message as `Bot-o-Lantern: msg <body>` (drag moves and hit lists included, so it is chatty on purpose), `bolDesk.set` carries `debug: true`, and the page forwards `window` errors, unhandled rejections and each toolbar or menu action as `{type:'log', text}`. Until the first `set` arrives the page keeps at most 20 lines and sends them only if `debug` turns out true. `BOL_DEBUG=1` also makes the web view inspectable, as before.
+- The reopen: a second launch of the app (Finder, Spotlight) calls `applicationShouldHandleReopen`, which shows the bot, so a hidden bot can always be brought back. The hidden flag already persists (`Settings.hidden`, written by `show` and `hide`, read at launch).
+
+### 21.14 Follow-up: the pet loop (R21.20 to R21.27)
+A light virtual pet. All rules are pure helpers in `companion-core.js` (testable in node); `companion-desk.js` does the DOM and effects.
+- **State** `{fullness, mood, at}`: floats 0 to 100 and a wall-clock time in ms (`Date.now()`, so it survives restarts and sleep). The stored state is the base; the current value is always `decayPet(base, now)`, so ticks never write. Defaults 70 / 70.
+- **`decayPet(p, now)`** integrates exactly (piecewise linear): fullness falls `1/6 min`; mood falls `1/10 min` while fullness is at least 30 and twice that below 30. The time spent at the normal mood rate is `min(dt, (fullness - 30) / fullnessRate)`, the rest is at the double rate. Exact integration is why decay over two intervals equals decay over their sum (floating point aside). Never raises a value; never goes below 0; a `now` before `at` changes nothing.
+- **`feedPet(p)`** `fullness + 25` capped at 100 (mood unchanged). **`canFeed(p)`** is `fullness <= 90`. **`patPet(p)`** `mood + 15`, capped. Callers decay first, then apply, then set `at = now`.
+- **`moodFace(mood)`** 😄 at 75 or more, 🙂 at 50, 😐 at 25, 🥺 below.
+- **`needDue(p, last, now, focus)`** returns `'hungry'` (fullness below 25), else `'lonely'` (mood below 25), else null, only when that kind was last said 20 min ago or more and `focus` (a pomodoro focus phase) is false. `last` starts at `now - 19 min`, so a hungry bot at launch says its first line about a minute in.
+- **`createStroke()`** counts direction reversals of the cursor x (each at least 6 px, four within 1.5 s, with no pause over 0.4 s). A steady move or small jitter never counts.
+- **`pickOf(rnd, n, last)`** a line index 1..n that never equals `last` (for n over 1). `PET_LINES = {eat 6, full 3, pat 6, hungry 4, lonely 4}`.
+- **Persistence.** Mac app: `post({type:'pet', fullness, mood, at})` after every feed or pet; the native side stores `petFullness`, `petMood`, `petAt` in user defaults and sends `bolDesk.set({pet})` in `pushState` once saved values exist (so after `ready`). Otherwise `localStorage['bol-pet']` in try/catch. The page decays whatever it loads to now, so the time the app was closed counts.
+- **Toolbar** (replaces Talk / Pomodoro / More of 21.6): Feed (candy), Pet (heart), a mood face `<span role="img">` whose tooltip gives both values, and More (chevron, with the pomodoro time next to it while one runs). Clicking the bot is still the talk action. The More menu starts with two `role="meter"` bars (labelled fullness and mood), then Start / Stop pomodoro (`Stop pomodoro 24:31` while running), a Size row (three radio buttons in one row, to keep the menu under the 216 px a Small window leaves), Launch at login, Change bot…, Hide (⌥⌘B), Quit. It scrolls if the window is shorter.
+- **Feed.** Cooldown 2 s. Fullness above 90: the bot refuses (emotion `thinking`, a `pet.full` line, no change). Otherwise the state updates at once and a candy flies from the button to the mouth (Web Animations, 520 ms); on landing the bot chomps and turns happy and says a `pet.eat` line. The candy is one `<span class="dk-candy">` with an inline SVG, created at start-up and moved, so there is no shader program and no per-click allocation. Reduced motion skips the flight. The mouth is estimated as the head-top point (`ws.headScreen`) plus 16 % of the bot box height; tune on a screen (`MOUTH` in `companion-desk.js`).
+- **Chomp** is a new workshop accessor `ws.chomp()`: for 0.5 s the head pitch gets `0.16 * |sin(6 pi t)| * (1 - t / 0.5)` added (none under reduced motion). The loop stays awake while it runs.
+- **Pet.** Heart icons come from the `happy` emotion (three of every four icons are hearts, the fourth is a candy). Mood + 15, a `pet.pat` line. Stroke: the page already receives the cursor (`pointer(x, y)`); inside a head region (the head-top point, 0.3 box widths either side, down 35 % of the box height) the stroke detector sees x, and a finished stroke acts as Pet at most every 3 s.
+- **Needs.** A 5 s timer (and `visibilitychange`) refreshes the bars and face, and asks `needDue`. A due need says its line and plays `sad`, with the same limit of once per 20 min per kind.
+- **Lines** (`i18n.js`): `pet.eat.1-6`, `pet.full.1-3`, `pet.pat.1-6`, `pet.hungry.1-4`, `pet.lonely.1-4`, each ending in one or two emoji. `companion.js` gets `sayKey(key)` (the bubble now remembers the key, so a language change still re-renders it); `say(cat)` is `sayKey(speechKey(...))`.
+- **Emoji in speech (R21.26).** Each of the 48 `speech.*` lines in zh and en now ends with one or two emoji. The key count and the 120-character limit still hold (the longest line is 93 characters before the emoji).
+- **Versions.** `companion-core.js` 3, `companion-desk.js` 2, `companion.js` 9, `companion.css` 3, `workshop.js` 19, `i18n.js` 17 (and its importers: `build.js` 16, `landing.js` 14, `embed.js` 15, `verify.js` 10, `robot.js` 39 with `build.html`, `index.html`, `embed.html`, `verify.html`, `play.html`, `bt4.html`).
+- **Not verified.** Everything above. The mouth position, the candy flight and the stroke thresholds need a look on a Mac.
+
+### 21.15 Follow-up: Treat, Trick, and the face moves into the menu (R21.28 to R21.30)
+- **Toolbar** (replaces the list in 21.14): Treat (id `dkFeed` and the feeding behaviour are unchanged, only the label changes: `desk.treat`, "Treat", zh "給糖"), Pet, Trick (new), More. The mood face is removed from the toolbar. The owner tried to click it and nothing happened, which is the right reaction to something that looks like a button and is not one.
+- **Face in the menu.** The Mood meter's label cell holds the word and the face (`Mood 😄`), the face being a plain `aria-hidden` span next to the label; the meter keeps its own `aria-label` and value. The label column is 64 px so "Mood 😄" and "Fullness" both fit.
+- **Trick** (wand / sparkle icon, `desk.trick`, "Trick", zh "搗蛋"). `pickTrick(rnd, last)` (companion-core.js) returns one of `TRICKS = spin, spark, ghost, startle, glow`, never `last`. Each press: cooldown 1.5 s; mood `+8` (`trickPet`, cap 100) with `savePet`; one `pet.trick.1..6` line (`PET_LINES.trick = 6`); and the effect, which only calls what the workshop already has, so no program and no per-press allocation:
+  - spin: `emote('celebrate')` (spin, hop, icons)
+  - spark: `ws.pulse()` (the small lightning flash, a hop and the seam ring)
+  - ghost: `ws.setXray(1)`, and `setXray(0)` after 1.2 s
+  - startle: `emote('startled')`
+  - glow: `ws.setGlowBoost(2.5)`, and back after 1.5 s to the normal value (1, or the night value from `isNight`)
+  Before a new trick starts, the previous trick's timers are cleared and Ghost Vision and the glow are reset, so nothing can stay on. Reduced motion: none of the above except a small glow (`setGlowBoost(1.6)` for 1.5 s) and the line.
+- **Versions.** `companion-core.js` 4 (importers `companion.js`, `companion-desk.js`, `build.js`), `companion-desk.js` 3, `companion.css` 4, `i18n.js` 18, and the files that import it or a bumped module: `workshop.js` 20 (imports `i18n.js`), `companion.js` 10 (`companion.html`), `build.js` 17, `landing.js` 15, `embed.js` 16, `verify.js` 11, `robot.js` 40, with their HTML loaders (`build.html`, `index.html`, `embed.html`, `verify.html`, `play.html`, `bt4.html`).

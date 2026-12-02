@@ -40,3 +40,141 @@ export function createPomodoro({ focus = 25 * 60, rest = 5 * 60 } = {}) {
     },
   };
 }
+
+// ---------- desktop pet (companion.html?desk=1, the macOS app): pure helpers, see design 21 ----------
+export const DRAG_PX = 4; // a press that moves farther than this is a window drag, not a click
+
+// True when a move of (dx, dy) px is farther than `px` from where the press started.
+export const exceedsDrag = (dx, dy, px = DRAG_PX) => dx * dx + dy * dy > px * px;
+
+// A build code or any code the Mac app accepts: 1 to 64 of A-Z a-z 0-9 - _ (same rule as Settings.swift).
+export const DESK_CODE_RE = /^[A-Za-z0-9_-]{1,64}$/;
+export const isDeskCode = (s) => typeof s === 'string' && DESK_CODE_RE.test(s);
+
+// botolantern://bot?b=<code> for the lab's "Open in Mac app" link; null when the code would be refused.
+export const deskLink = (code) => (isDeskCode(code) ? `botolantern://bot?b=${code}` : null);
+
+// macOS and not an iPad that reports itself as a Mac (it has touch points). `platform` is userAgentData.platform or navigator.platform.
+export const isMacPlatform = (platform, touchPoints = 0) => /^mac/i.test(String(platform || '')) && !(touchPoints > 1);
+
+export const DESK_SIZES = ['s', 'm', 'l'];
+export const deskSize = (s) => (DESK_SIZES.includes(s) ? s : 'm');
+
+// Hit rectangles for the native click-through test: integers in CSS px, inside the w x h window, no empty ones, at most `max`.
+// Rounds outwards, so every point of an input rectangle that lies in the window stays covered.
+export function normRects(list, w, h, max = 8) {
+  const W = Math.floor(Number(w)), H = Math.floor(Number(h));
+  if (!Array.isArray(list) || !(W > 0) || !(H > 0)) return [];
+  const clamp = (v, hi) => Math.min(hi, Math.max(0, v));
+  const out = [];
+  for (const r of list) {
+    if (!r) continue;
+    const x = Number(r.x), y = Number(r.y), rw = Number(r.w), rh = Number(r.h);
+    if (![x, y, rw, rh].every(Number.isFinite)) continue;
+    const x0 = clamp(Math.floor(x), W), y0 = clamp(Math.floor(y), H);
+    const x1 = clamp(Math.ceil(x + rw), W), y1 = clamp(Math.ceil(y + rh), H);
+    if (x1 > x0 && y1 > y0) out.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+// Same rectangles in the same order.
+export const sameRects = (a, b) => a.length === b.length && a.every((r, i) => r.x === b[i].x && r.y === b[i].y && r.w === b[i].w && r.h === b[i].h);
+
+// ---------- desktop pet: fullness and mood (design 21.14). Pure; every time is a caller-supplied wall-clock ms value ----------
+export const PET_MAX = 100;
+export const PET_START = 70; // fullness and mood of a new pet
+export const FULL_PER_MS = 1 / (6 * 60000); // fullness: -1 per 6 minutes
+export const MOOD_PER_MS = 1 / (10 * 60000); // mood: -1 per 10 minutes, twice as fast while fullness is below HUNGRY_AT
+export const HUNGRY_AT = 30;
+export const FEED_GAIN = 25, PAT_GAIN = 15, FULL_ABOVE = 90; // feeding is refused above FULL_ABOVE
+export const NEED_BELOW = 25; // a hungry or lonely line is due below this
+export const NEED_GAP = 20 * 60000; // at most one line of each kind per 20 minutes
+export const PET_LINES = Object.freeze({ eat: 6, full: 3, pat: 6, trick: 6, hungry: 4, lonely: 4 });
+export const TRICK_GAIN = 8; // mood per trick
+export const TRICKS = Object.freeze(['spin', 'spark', 'ghost', 'startle', 'glow']);
+
+const pet01 = (v, d = PET_START) => (Number.isFinite(Number(v)) ? Math.min(PET_MAX, Math.max(0, Number(v))) : d);
+
+// A usable pet from anything (stored JSON, a message): values clamped to 0..100, `at` never in the future.
+export function sanitizePet(raw, now) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const at = Number.isFinite(Number(r.at)) && Number(r.at) > 0 ? Math.min(Number(r.at), now) : now;
+  return { fullness: pet01(r.fullness), mood: pet01(r.mood), at };
+}
+
+// The pet at time `now`. Exact (piecewise linear) integration: mood falls at the normal rate while fullness is at least
+// HUNGRY_AT and at twice that rate after, so decaying over two intervals equals decaying over their sum.
+export function decayPet(p, now) {
+  const f0 = pet01(p.fullness), m0 = pet01(p.mood), at = Number.isFinite(p.at) ? p.at : now;
+  const dt = Math.max(0, now - at);
+  const tNormal = f0 >= HUNGRY_AT ? Math.min(dt, (f0 - HUNGRY_AT) / FULL_PER_MS) : 0;
+  const tHungry = dt - tNormal;
+  return {
+    fullness: Math.max(0, f0 - FULL_PER_MS * dt),
+    mood: Math.max(0, m0 - MOOD_PER_MS * (tNormal + 2 * tHungry)),
+    at: Math.max(at, now),
+  };
+}
+
+export const canFeed = (p) => pet01(p.fullness) <= FULL_ABOVE;
+// Apply after decayPet(p, now); the caller keeps `at`. Feeding never lowers fullness; a refused feed is a no-op.
+export const feedPet = (p) => (canFeed(p) ? { ...p, fullness: Math.min(PET_MAX, pet01(p.fullness) + FEED_GAIN) } : { ...p });
+export const patPet = (p) => ({ ...p, mood: Math.min(PET_MAX, pet01(p.mood) + PAT_GAIN) });
+export const trickPet = (p) => ({ ...p, mood: Math.min(PET_MAX, pet01(p.mood) + TRICK_GAIN) });
+
+// One of TRICKS that is not `last` (anything that is not a trick name, such as '' at the start, excludes nothing). `rnd` returns [0, 1).
+export function pickTrick(rnd, last = '') {
+  const pool = TRICKS.filter((x) => x !== last);
+  const r = Number(rnd());
+  return pool[Math.min(pool.length - 1, Math.max(0, Math.floor((Number.isFinite(r) ? r : 0) * pool.length)))];
+}
+
+// A face for the toolbar.
+export const moodFace = (mood) => { const m = pet01(mood); return m >= 75 ? '\u{1F604}' : m >= 50 ? '\u{1F642}' : m >= 25 ? '\u{1F610}' : '\u{1F97A}'; };
+
+// Which need is due: 'hungry' (fullness below NEED_BELOW) before 'lonely' (mood below NEED_BELOW), each at most once per NEED_GAP
+// (`last` = { hungry, lonely } times of the last line) and never during a pomodoro focus phase.
+export function needDue(p, last, now, focus = false) {
+  if (focus) return null;
+  const l = last || {};
+  const ok = (k) => !(now - (Number.isFinite(l[k]) ? l[k] : -Infinity) < NEED_GAP);
+  if (pet01(p.fullness) < NEED_BELOW && ok('hungry')) return 'hungry';
+  if (pet01(p.mood) < NEED_BELOW && ok('lonely')) return 'lonely';
+  return null;
+}
+
+// A line number 1..n that is never `last` (unless n is 1). `rnd` returns [0, 1).
+export function pickOf(rnd, n, last = 0) {
+  const k = Math.max(1, Math.floor(Number(n)) || 1);
+  const r = Number(rnd());
+  const i = 1 + Math.min(k - 1, Math.max(0, Math.floor((Number.isFinite(r) ? r : 0) * k)));
+  return k > 1 && i === last ? (i % k) + 1 : i;
+}
+
+// Stroking: the cursor moving back and forth. A reversal is a turn of at least `minDx` px; `reversals` of them within `windowMs`,
+// with no pause longer than `pauseMs`, make a stroke. move(x, now) returns true when one is complete (then it starts over).
+export function createStroke({ minDx = 6, reversals = 4, windowMs = 1500, pauseMs = 400 } = {}) {
+  let ext = null, dir = 0, lastT = -Infinity, turns = [];
+  const reset = () => { ext = null; dir = 0; turns = []; };
+  return {
+    reset,
+    move(x, now) {
+      if (!Number.isFinite(x) || !Number.isFinite(now)) return false;
+      if (now - lastT > pauseMs) reset();
+      lastT = now;
+      if (ext === null) { ext = x; return false; }
+      if (dir === 0) {
+        if (Math.abs(x - ext) >= minDx) { dir = Math.sign(x - ext); ext = x; }
+      } else if ((x - ext) * dir > 0) {
+        ext = x; // still going the same way
+      } else if (Math.abs(x - ext) >= minDx) { // turned
+        dir = -dir; ext = x; turns.push(now);
+        turns = turns.filter((t) => now - t <= windowMs);
+        if (turns.length >= reversals) { reset(); return true; }
+      }
+      return false;
+    },
+  };
+}

@@ -49,6 +49,38 @@ Order: vertical slice (pumpkin only) → other kinds → rarity and legendary sh
 - [x] 15m. Bump `?v=` (workshop 4, i18n 8, build.js 3). `haiku`
 - [ ] 15n. Browser pass (not done: authored without a shell): hero dark, wake threshold, label placement at 375 px, gold look, `node --test`. `sonnet`
 
+## Phase 1i: desktop pet for macOS (Dec 1 night, owner-approved)
+Spec: R21, design §21. Authored in a session without a shell, a compiler or a Mac. A task is marked [x] only when its code is written; nothing is compiled or run until 1i-12.
+- [x] 1i-1. Spec and steering: R21, design §21, this phase, `structure.md` and `tech.md`. `sonnet` (R21)
+- [x] 1i-2. Swift: `Settings.swift`, `SchemeHandler.swift`, `WebBridge.swift`. `sonnet` (R21.2, R21.9, R21.10, R21.11)
+- [x] 1i-3. Swift: `PetPanel.swift`, `HotKey.swift`, `StatusMenu.swift`, `AppDelegate.swift` (click-through timer, drag, deep links, login). `sonnet` (R21.1, R21.4 to R21.10)
+- [x] 1i-4. `Info.plist`, `build.sh`, `desktop/mac/README.md`, `.gitignore` entry. `sonnet` (R21.12)
+- [x] 1i-5. Pure helpers in `companion-core.js` (`exceedsDrag`, `normRects`, `sameRects`, `isDeskCode`, `deskLink`, `isMacPlatform`, `deskSize`) and their property tests in `tests/props.test.mjs`. `sonnet` (R21.7, R21.13, R21.15)
+- [x] 1i-6. `workshop.js`: `gazeAt(x, y)` and `botScreen(out)`. `sonnet` (R21.4, R21.5)
+- [x] 1i-7. `companion.html`, `companion.css`, `companion.js`: transparent desk page, size, DESK branches. `sonnet` (R21.3, R21.14)
+- [x] 1i-8. `companion-desk.js`: toolbar, More menu, drag, hit rects, `window.bolDesk`, `?mock=1`. `sonnet` (R21.5 to R21.7)
+- [x] 1i-9. `i18n.js` `desk.*` keys (zh and en) and the lab button "Open in Mac app" (`build.html`, `build.js`). `sonnet` (R21.11, R21.13)
+- [x] 1i-10. Hook `swift-typecheck.json`; `brand-scan.mjs` and its hook cover `desktop/**`. `haiku` (R21.15)
+- [x] 1i-11. Bump `?v=` of every changed web module and its importers or loaders (design 21.11). `haiku`
+- [ ] 1i-12. Build, run and screenshot (Claude Code): `desktop/mac/build.sh --run`, `swiftc -typecheck`, transparent corners, click-through, drag, toolbar, hotkey, status menu, deep links, login item, size change, two displays, macOS 13.0 to 13.2 import-map check, `node --check` on changed `.js`, `cd tests && npm test`, `node scripts/brand-scan.mjs`, `?perf=1` programs +0 in the lab. Not done in the authoring session. `sonnet`
+
+Follow-up from the owner's test (2026-12-01): R21.17 to R21.27, design 21.13 and 21.14. Also authored without a shell; 1i-12 covers these too.
+- [x] 1i-13. Spec: R21.17 to R21.27, design 21.13 and 21.14, these tasks. `sonnet` (R21.17 to R21.27)
+- [x] 1i-14. Swift: `sendEvent` makes the panel key on a mouse down, `becomesKeyOnlyIfNeeded` off, reopen shows the bot; `debugLog` / `BOL_DEBUG` logging; `pet` message and its UserDefaults storage; `debug` and `pet` in `pushState`. `sonnet` (R21.17, R21.19, R21.20)
+- [x] 1i-15. `companion-core.js`: `decayPet`, `feedPet`, `canFeed`, `patPet`, `moodFace`, `needDue`, `pickOf`, `createStroke`, `PET_LINES`; property tests. `sonnet` (R21.20 to R21.24, R21.27)
+- [x] 1i-16. `workshop.js`: `botScreen` height fix, `chomp()`. `sonnet` (R21.18, R21.22)
+- [x] 1i-17. `companion-desk.js`: `press()` (pointerup plus click guard), bot rect with 8 px padding, debug log forwarding. `sonnet` (R21.17 to R21.19)
+- [x] 1i-18. `companion-desk.js`, `companion.js`, `companion.css`: Feed / Pet / mood face / More toolbar, menu bars and pomodoro item, candy sprite, feed, pet, stroke, needs, persistence. `sonnet` (R21.20 to R21.24)
+- [x] 1i-19. `i18n.js`: `pet.*` lines, new and removed `desk.*` keys, emoji on all 48 `speech.*` lines (zh and en); tests updated. `sonnet` (R21.25, R21.26)
+- [x] 1i-20. Bump `?v=` of every changed module and its importers or loaders (design 21.14). `haiku`
+
+Follow-up 2 (2026-12-01, owner test: the face): R21.28 to R21.30, design 21.15.
+- [x] 1i-21. Spec: R21.28 to R21.30, design 21.15, these tasks. `sonnet`
+- [x] 1i-22. `companion-core.js`: `TRICKS`, `pickTrick`, `trickPet`, `PET_LINES.trick`; property test for the picker; `pet.*` key counts. `sonnet` (R21.29, R21.30)
+- [x] 1i-23. `i18n.js`: `desk.treat`, `desk.trick`, `pet.trick.1-6` (zh and en); `desk.feed` removed. `sonnet` (R21.28, R21.29)
+- [x] 1i-24. `companion-desk.js`, `companion.css`: toolbar Treat / Pet / Trick / More, face next to the Mood label in the menu, the five tricks. `sonnet` (R21.28, R21.29)
+- [x] 1i-25. `desktop/mac/README.md` feature list; bump `?v=` (design 21.15). `haiku`
+
 ## Phase 2: other kinds (Dec 2)
 - [x] 16. Generate ghost and bat bots, split, export `public/models/parts/ghost.glb` and `bat.glb` (per kind), size < 4 MB, PROVENANCE entry. `sonnet` (R1)
 - [x] 17. ~~Cross-kind fit (neck/base scale), 3×3 head/body grid check.~~ Superseded by Phase 1e: no cross-kind mixing. `sonnet` (R1.2)

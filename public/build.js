@@ -1,10 +1,10 @@
 // Bot-o-Lantern lab UI. Step 1: pick a character. Step 2: DIY inside it. Step 3: lever, wake, claim.
 // Scene logic lives in workshop.js. Option changes here only write uniforms and swap material references there.
-import { t, applyLang, getLang } from './i18n.js?v=15';
-import { createWorkshop } from './workshop.js?v=17';
+import { t, applyLang, getLang } from './i18n.js?v=18';
+import { createWorkshop } from './workshop.js?v=20';
 import { MOOD_EMOTION } from './emotion.js?v=2';
 import { contextFor, pickIndex, speechKey, LINES } from './speech.js?v=1';
-import { companionUrl, COMPANION_W, COMPANION_H, POPUP_FEATURES } from './companion-core.js?v=1';
+import { companionUrl, COMPANION_W, COMPANION_H, POPUP_FEATURES, deskLink, isMacPlatform } from './companion-core.js?v=4';
 import { KINDS, STAGE, SLOTS, WARDROBE, COSTUMES, EYE_COLORS, DEFAULT, sanitize, encode, pad4, resolveBot, localName, tierOf, traits, surprise, cycleField, eyeColorOf, eyeLevelOf, makeEye, applyCostume, costumeOf, visibleSlots, itemId, wornItems } from './bots.js?v=5';
 import { savePng, copyText, drawCover, drawChatAvatar, fetchCheck, shareUrl, embedSnippet, verifyUrl } from './claim.js?v=4';
 
@@ -443,8 +443,19 @@ function renderClaim() {
     wrap.append(dt, dd); dl.append(wrap);
   });
   $('#embedField').value = embedSnippet(claimed.recipe);
+  renderMacLink();
   renderCheck();
   renderChat();
+}
+
+// "Open in Mac app" (R21): a botolantern:// link that hands the claimed bot to the desktop pet. Shown on macOS only, and only for a
+// code the app would accept. The platform test excludes an iPad that reports itself as a Mac.
+const IS_MAC = isMacPlatform(navigator.userAgentData?.platform || navigator.platform, navigator.maxTouchPoints);
+function renderMacLink() {
+  const href = claimed && IS_MAC ? deskLink(encode(claimed.recipe)) : null;
+  const a = $('#macBtn'), hint = $('#macHint');
+  a.hidden = hint.hidden = !href;
+  if (href) a.href = href;
 }
 
 // Chat preview (R20.1): a generic chat window. Avatar = a crop of the same 2D snapshot the avatar PNG uses (taken once per claim,

@@ -1,0 +1,13 @@
+{
+  "name": "Swift type-check",
+  "version": "1",
+  "description": "Type-checks the macOS app sources (desktop/mac/Sources) on save. Needs the Xcode command line tools; it does not build or run anything.",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["desktop/mac/Sources/*.swift"]
+  },
+  "then": {
+    "type": "runCommand",
+    "command": "xcrun swiftc -typecheck desktop/mac/Sources/*.swift -target arm64-apple-macos13"
+  }
+}

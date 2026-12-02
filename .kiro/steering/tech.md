@@ -31,6 +31,13 @@
 - GLB files load with `GLTFLoader` + `DRACOLoader` (Draco decoder from jsDelivr).
 - `applyLang()` fires `langchange` on `document`; dynamic copy re-renders must listen to it.
 
+## Desktop app (macOS)
+
+- `desktop/mac/` is a native Swift shell for the desktop pet (R21). **System frameworks only: Swift, AppKit, WebKit, ServiceManagement, Carbon.** No Swift packages, no third-party code, no Objective-C, no Xcode project: `desktop/mac/build.sh` calls `swiftc` directly (arm64 and x86_64, macOS 13 target, `lipo`, ad-hoc `codesign`).
+- The web side stays plain ES modules: the desk page is `companion.html?desk=1`, with `public/companion-desk.js` loaded by dynamic import only in that mode. The no-build-step rule for `public/` is unchanged; `build.sh` only copies `public/` into the app bundle.
+- JS and Swift talk through one `WKScriptMessageHandler` named `bol` and `window.bolDesk` (design §21.3). Add a message in both places and in that table.
+- Swift sources are type-checked on save by `.kiro/hooks/swift-typecheck.json`. Authoring sessions without a shell cannot compile, so Swift changes are marked unverified until Claude Code runs `build.sh`.
+
 ## CSS conventions
 
 - Tokens: `--bg`, `--bg2`, `--ink`, `--mute`, `--accent` (orange), `--accent2` (purple), `--accent3` (green), `--moon`.

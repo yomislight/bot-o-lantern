@@ -1,7 +1,7 @@
 // Third-party brand scan for user-facing files. Node only, no dependencies.
 // Usage: node scripts/brand-scan.mjs
 // Exit 0 = clean, 1 = findings, 2 = no brand list configured (scan cannot run).
-// Scope: public/**/*.{html,js,css,json} and README.md, minus anything .gitignore excludes.
+// Scope: public/**/*.{html,js,css,json}, desktop/** (.swift .plist .sh .md .html .js .css .json) and README.md, minus anything .gitignore excludes.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { relative, extname } from 'node:path';
@@ -20,6 +20,7 @@ if (BRANDS.length === 0) {
 } else {
   const PATTERN = new RegExp(`\\b(${BRANDS.join('|')})\\b`, 'gi');
   const SCAN_EXT = new Set(['.html', '.js', '.css', '.json']);
+  const DESKTOP_EXT = new Set(['.swift', '.plist', '.sh', '.md', '.html', '.js', '.css', '.json']); // the macOS app (desktop/**)
 
   // git ls-files honours .gitignore (tracked and untracked-but-not-ignored files).
   const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
@@ -28,7 +29,7 @@ if (BRANDS.length === 0) {
   }).split('\0').filter(Boolean);
 
   const files = listed.filter((f) =>
-    (f.startsWith('public/') && SCAN_EXT.has(extname(f))) || f === 'README.md'
+    (f.startsWith('public/') && SCAN_EXT.has(extname(f))) || (f.startsWith('desktop/') && DESKTOP_EXT.has(extname(f))) || f === 'README.md'
   );
 
   let hits = 0;

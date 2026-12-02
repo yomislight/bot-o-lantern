@@ -8,6 +8,10 @@ node_modules/
 # Private handoff notes (contain emails / IDs) — never publish
 交接.md
 AGENT_HANDOVER_*.md
+Kiroween_2026_BT4_Claude_Handoff.md
 
 # test deps
 tests/node_modules/
+
+# macOS desktop app build output
+desktop/mac/build/
