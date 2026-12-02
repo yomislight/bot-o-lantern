@@ -1135,3 +1135,56 @@ Test (`tests/props.test.mjs`, at the end, and the R28.9 wiring test): `switchRig
 | `embed.js` 29 to 30 | `embed.html` |
 | `landing.js` 28 to 29 | `index.html` |
 Not bumped: `companion-core.js`, `companion-desk.js`, `i18n.js`, `bots.js`, `claim.js`, `wall.js`, `robot.js`, `verify.js` and the CSS files (unchanged), `.claude/handoff/tune/*.html` (dev pages outside `public/`).
+
+## 29. Where visitors and judges get the Mac app (2026-12-02)
+Requirement: R29. Authored without a shell or a browser; Claude Code runs the checks (task 1p-8). Nothing here changes how the app or the lab behave except one constant and one build option.
+
+### 29.1 The link (`companion-core.js`, `build.html`, `build.js`)
+`MAC_APP_URL` is now `https://github.com/yomislight/bot-o-lantern/releases/latest`. GitHub redirects that address to the newest published release (a draft or a pre-release does not count as "latest"), whose notes carry the install steps. The wiring already exists from R28.3 and needs no code change; it was checked by reading:
+- `renderMacLink()` (`build.js`) sets `hidden = !MAC_APP_URL` and `href = MAC_APP_URL` on `#macGet` and `#macMissGet`. Nothing else in `public/` reads the constant.
+- Both anchors in `build.html` have `target="_blank"` and `rel="noopener"`.
+- `#macGet` sits in `#macHint` and `#macMissGet` in `#macMiss`; both paragraphs belong to the Mac branch, so a visitor who is not on macOS sees neither (the app is Mac only).
+- Clicking either link is not a `[data-act]` button and is not `#macBtn`, so it does not start the 1.5 s miss timer.
+The link shows on the claim screen only on macOS (`isMacPlatform`), as before. While the repository does not exist the link leads to a GitHub "not found" page.
+
+### 29.2 The release zip (`desktop/mac/build.sh`)
+`--zip` sets `MAKEZIP=1`. After the normal build and `codesign`, and before `--run` opens the app:
+```
+rm -f build/Bot-o-Lantern-mac.zip
+ditto -c -k --keepParent build/Bot-o-Lantern.app build/Bot-o-Lantern-mac.zip
+echo "Zip: <absolute path>"
+```
+`ditto --keepParent` keeps the bundle's top folder, its symlinks, resource forks and the ad-hoc signature, which a plain `zip` can break. The usage comment (printed by `-h`) lists both options, and an unknown option now says `use --run, --zip`. `build/` is git-ignored, so the zip is never committed; it is attached to the release by hand.
+
+### 29.3 The README (`desktop/mac/README.md`)
+What changed, and the facts behind it (read from the code, not run):
+- "Status" says the app is built (arm64 and x86_64, ad-hoc signed, not notarized) and run on macOS. No names or dates.
+- "Install (download)" comes right after it: download the zip from the release page, unzip, move to Applications, first launch (macOS 15 and later: open once, close the warning, System Settings → Privacy & Security → "Open Anyway", confirm; macOS 13 and 14: right-click → Open → Open; Terminal: `xattr -dr com.apple.quarantine /Applications/Bot-o-Lantern.app`), or build it yourself. The reason is stated once: signed ad hoc, not notarized, no paid developer account.
+- "Build and run" lists `./build.sh --zip` and says `--run` and `--zip` combine; the old Gatekeeper sentence is replaced by a pointer to "Install (download)".
+- Trick, from `nextTrick` (`companion-core.js`) and `trick()` (`companion-desk.js`): `TRICK_ORDER` is ghost, spark, spin, glow, startle; `lastTrick` starts empty on every page load, so the first press is the ghost trick (`nextTrick('')` returns index 0), and a new bot (page reload) restarts the cycle. Every press calls `ws.sparkle()` (star glint and light flash) unless Reduce Motion is on, in which case it only boosts the glow for 1.5 s and says a line. The ghost trick sets X-ray to 1 for 1.6 s. With the user's Ghost Vision on, `nextTrick(last, ['ghost'])` leaves the ghost trick out, so the first press is spark and the cycle has four steps. Presses less than 1.5 s apart are ignored. Each trick that runs adds 8 mood (`TRICK_GAIN`). The old text ("random, never the same twice in a row") described the earlier `pickTrick` rule, which `TRICK_ORDER` replaced in R25.15; `pickTrick` remains in `companion-core.js` but `trick()` does not call it.
+- The menu bar list now includes Ghost Vision (`StatusMenu.swift` has it).
+Left as it was: Requirements, Use (the other bullets), Links, Development, Files, Known limits.
+
+### 29.4 Tests (`tests/props.test.mjs`)
+The R28.3 test asserts `MAC_APP_URL` matches `^https://github.com/.+/releases/latest$` instead of `null`. A new source-level test at the end checks the `target` and `rel` of both anchors, that `build.js` shows the links only when the constant is set, the `--zip` option, the `ditto` line and the zip name in `build.sh`, and that the README has the install section before the build section with the zip name, "Open Anyway", the `xattr` command, `./build.sh --zip` and the URL, and no longer says it was never built. The count goes from 89 to 90.
+
+### 29.5 Versions (the cascade of §26.4)
+| Bumped | Where |
+|---|---|
+| `companion-core.js` 7 to 8 | `build.js`, `companion.js`, `companion-desk.js`, `workshop.js` |
+| `workshop.js` 34 to 35 | `build.js`, `companion.js`, `embed.js`, `landing.js`, `tools/wall/render.html` |
+| `companion-desk.js` 11 to 12 | `companion.js` (its dynamic import) |
+| `build.js` 31 to 32 | `build.html` |
+| `companion.js` 24 to 25 | `companion.html` |
+| `embed.js` 30 to 31 | `embed.html` |
+| `landing.js` 29 to 30 | `index.html` |
+`workshop.js` changed only in its import string (the new `companion-core.js` version), `companion-desk.js` likewise. Not bumped: `i18n.js`, `bots.js`, `claim.js`, `wall.js`, `robot.js`, `verify.js` and the CSS files (unchanged; `wall.js` imports only `bots.js` and `i18n.js`), `.claude/handoff/tune/*.html` (dev pages outside `public/`). `desktop/mac` has no version strings; `build.sh` copies `public/` as it is.
+
+### 29.6 Risks
+| Risk | Mitigation |
+|---|---|
+| The link shows "not found" until the repository and a release exist | the owner approves the push separately; Claude Code creates the release before the link is shown to judges (task 1p-8) |
+| `releases/latest` has no target while the only release is a draft or a pre-release | publish the release as a normal one |
+| The first-launch steps differ on a real downloaded copy (the settings wording changes between macOS versions) | the steps follow the owner's text; Claude Code follows them on a real download if a second Mac or a fresh user account is at hand, and corrects the README and the release notes |
+| `ditto` output is larger or differs from a Finder zip | it is the same format Finder writes; Claude Code unzips it, runs `codesign --verify --deep` and opens it |
+| The "Nothing happened?" line shows after a launch that worked (R28.6) | unchanged; it now carries the download link, which does no harm |

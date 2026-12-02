@@ -1308,7 +1308,7 @@ test('R28.1: deskMask keeps RGB under alpha, empties the faint haze and the canv
   assert.ok(companion.DESK_FEATHER_PX > 0 && companion.DESK_CUT > 0 && companion.DESK_CUT < 0.1);
 });
 
-test('R28.3: the claim screen copy exists in zh and en, the Mac hint no longer points to a README, and the download link is still off', () => {
+test('R28.3: the claim screen copy exists in zh and en, the Mac hint no longer points to a README, and the download link is a release page (R29)', () => {
   for (const lang of ['zh', 'en']) {
     for (const k of ['desk.open', 'desk.open.aria', 'desk.hint', 'desk.get', 'desk.miss', 'claim.more', 'companion.btn']) {
       assert.ok(typeof STR[lang][k] === 'string' && STR[lang][k].trim(), `${lang} ${k}`);
@@ -1322,7 +1322,7 @@ test('R28.3: the claim screen copy exists in zh and en, the Mac hint no longer p
   assert.equal(STR.en['desk.miss'], 'Nothing happened? Install the Mac app first.');
   assert.equal(STR.zh['claim.more'], '更多帶走方式');
   assert.equal(STR.en['claim.more'], 'More ways to take it');
-  assert.equal(companion.MAC_APP_URL, null, 'no download page yet: the link stays hidden');
+  assert.match(companion.MAC_APP_URL, /^https:\/\/github\.com\/.+\/releases\/latest$/, 'R29: the download link is the latest GitHub release page');
 });
 
 // ---------- R28.8 to R28.10: desktop pet bloom knee, embed frame margin, claim sheet fit (round R28b) ----------
@@ -1422,4 +1422,24 @@ test('R28.13: a kind that is shown always has a fit box (the bare box at first),
   const init = ws.slice(ws.indexOf('switchRig(rigs[0].idx, false);'));
   assert.ok(/setRecipe\(\{ \.\.\.DEFAULT, kind: rigs\[0\]\.idx \}/.test(init), 'the default recipe is applied at load');
   assert.ok(/fitBox: fit\.box/.test(ws), 'debugInfo shows the box, so a real-GPU check can read it');
+});
+
+// ---------- R29: where visitors get the Mac app (GitHub Releases) ----------
+test('R29: the download link opens in a new tab with rel noopener, build.sh --zip writes the release zip, the README has the install steps', () => {
+  const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const html = read('../public/build.html');
+  for (const id of ['macGet', 'macMissGet']) {
+    const a = html.match(new RegExp(`<a id="${id}"[^>]*>`));
+    assert.ok(a, `${id} exists`);
+    assert.ok(/target="_blank"/.test(a[0]) && /rel="noopener"/.test(a[0]), `${id} opens in a new tab with rel="noopener"`);
+  }
+  assert.ok(/a\.hidden = !MAC_APP_URL; if \(MAC_APP_URL\) a\.href = MAC_APP_URL;/.test(read('../public/build.js')), 'the links show only when the constant is set');
+  const sh = read('../desktop/mac/build.sh');
+  assert.ok(/--zip\) MAKEZIP=1/.test(sh), 'build.sh knows --zip');
+  assert.ok(/ditto -c -k --keepParent "\$APP" "\$ZIP"/.test(sh), 'the zip is made with ditto, keeping the bundle and its signature');
+  assert.ok(/ZIP="\$OUT\/\$NAME-mac\.zip"/.test(sh) && /rm -f "\$ZIP"/.test(sh), 'the zip is build/Bot-o-Lantern-mac.zip and replaces an old one');
+  const md = read('../desktop/mac/README.md');
+  assert.ok(md.indexOf('## Install (download)') > 0 && md.indexOf('## Install (download)') < md.indexOf('## Build and run'), 'the install section comes before the build section');
+  for (const s of ['Bot-o-Lantern-mac.zip', 'Open Anyway', 'xattr -dr com.apple.quarantine /Applications/Bot-o-Lantern.app', './build.sh --zip', companion.MAC_APP_URL]) assert.ok(md.includes(s), `README mentions ${s}`);
+  assert.ok(!/never been built|has not been built|not been built or run/i.test(md), 'the README no longer says the app was never built');
 });

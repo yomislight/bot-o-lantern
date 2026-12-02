@@ -4,7 +4,20 @@ Your claimed bot, on your desktop: no window frame, no background, always on top
 
 This is a small native shell (Swift, AppKit and WebKit only) around the same `companion.html` page the lab opens with "Take it home". Spec: `.kiro/specs/bot-workshop/` R21 and design section 21.
 
-**Status:** written without a compiler or a Mac. It has not been built or run yet (task 1i-12).
+**Status:** built for Apple silicon and Intel (arm64 and x86_64, ad-hoc signed, not notarized) and run on macOS.
+
+## Install (download)
+
+1. Download `Bot-o-Lantern-mac.zip` from the [GitHub Releases page](https://github.com/yomislight/bot-o-lantern/releases/latest).
+2. Unzip it and move `Bot-o-Lantern.app` to Applications.
+3. Open it. The app is signed ad hoc and not notarized (the project uses no paid developer account), so macOS blocks the first launch. Pick the way that fits your system:
+   - **macOS 15 and later:** open the app once and close the warning. Then open System Settings → Privacy & Security, scroll to Security, click "Open Anyway" and confirm.
+   - **macOS 13 and 14:** right-click the app → Open → Open.
+   - **Terminal, any version:** `xattr -dr com.apple.quarantine /Applications/Bot-o-Lantern.app`, then open the app.
+
+Later launches open normally. No Dock icon appears: look for the 🎃 in the menu bar.
+
+Or build it yourself (see "Build and run"). A copy you build on your own Mac is not quarantined.
 
 ## Requirements
 
@@ -19,22 +32,24 @@ cd desktop/mac
 chmod +x build.sh        # once
 ./build.sh               # builds build/Bot-o-Lantern.app (arm64 + x86_64, ad-hoc signed) and prints its path
 ./build.sh --run         # build, then open it
+./build.sh --zip         # build, then also write build/Bot-o-Lantern-mac.zip (the file for a release) and print its path
 ```
 
-`build.sh` works from any folder (`bash desktop/mac/build.sh`). It copies `../../public` into the app, so rebuild after a web change, or use the dev override below.
+`--run` and `--zip` can be combined. `build.sh` works from any folder (`bash desktop/mac/build.sh`). It copies `../../public` into the app, so rebuild after a web change, or use the dev override below.
 
 No Dock icon appears. Look for the 🎃 in the menu bar.
 
-Gatekeeper: the app is signed ad hoc, so a copy that was downloaded or moved from another Mac may need right-click, Open, or `xattr -dr com.apple.quarantine Bot-o-Lantern.app`.
+A copy that was downloaded or moved from another Mac is quarantined. See "Install (download)" above for the first launch.
 
 ## Use
 
 - **Drag** the bot to move it. A click makes it hop and talk.
 - **Toolbar** (appears under the bot when the pointer is on it): Treat (candy), Pet (heart), Trick (wand), and More (pomodoro, size, launch at login, change bot, hide, quit; its first rows are the fullness and mood bars, with the mood face next to "Mood").
 - **Ghost Vision** (More menu, or 🎃 menu bar): see through the bot's shell, as on the landing page. It stays on across restarts. The Trick button then skips its own ghost trick.
-- **Pet**: treat it (+25 fullness, refused above 90), pet it or stroke its head with the cursor (+15 mood), or press Trick for a random spin, spark, Ghost Vision flash, startle or eye glow (+8 mood, never the same twice in a row). Fullness drops 1 per 6 minutes and mood 1 per 10 (twice as fast while hungry), even while the app is closed. When one is low the bot says so, at most once every 20 minutes.
+- **Pet**: treat it (+25 fullness, refused above 90) or pet it, or stroke its head with the cursor (+15 mood). Fullness drops 1 per 6 minutes and mood 1 per 10 (twice as fast while hungry), even while the app is closed. When one is low the bot says so, at most once every 20 minutes.
+- **Trick** (+8 mood): each press plays the next trick of a fixed cycle. The first press after the app starts (or a new bot loads) is the ghost trick, the bot turning see-through for about 1.6 seconds. After it come spark (a hop and a ring), spin, eye glow (brighter for 1.5 seconds) and startle, then the cycle starts again. Every press also sends a star sparkle burst. With Ghost Vision on, the ghost trick is skipped: the cycle is spark, spin, glow, startle, and the first press is spark. Presses within 1.5 seconds of the last one are ignored. With Reduce Motion on in macOS, a press only brightens the eyes for a moment and the bot says a line.
 - **⌥⌘B** hides or shows it from anywhere. No permission prompt.
-- **Menu bar 🎃**: Show / Hide Bot, Start / Stop Pomodoro, Change Bot…, Size, Launch at Login, Quit.
+- **Menu bar 🎃**: Show / Hide Bot, Start / Stop Pomodoro, Ghost Vision, Change Bot…, Size, Launch at Login, Quit.
 - **Change Bot…** opens the lab in your browser. Claim a bot there and use "Open in Mac app" (shown on a Mac) to send it here.
 - The bot's eyes follow the cursor anywhere on the screen. Nothing is read from other apps and no accessibility permission is needed.
 

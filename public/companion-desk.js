@@ -6,7 +6,7 @@ import { t } from './i18n.js?v=24';
 import {
   exceedsDrag, normRects, sameRects, deskSize, isNight, NIGHT_GLOW,
   PET_LINES, NEED_GAP, decayPet, feedPet, canFeed, patPet, trickPet, nextTrick, moodFace, needDue, pickOf, sanitizePet, createStroke,
-} from './companion-core.js?v=7';
+} from './companion-core.js?v=8';
 
 const SVG = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${d}</svg>`;
 const ICON = {

@@ -60,8 +60,9 @@ export const isMacPlatform = (platform, touchPoints = 0) => /^mac/i.test(String(
 export const DESK_SIZES = ['s', 'm', 'l'];
 export const deskSize = (s) => (DESK_SIZES.includes(s) ? s : 'm');
 
-// Where visitors download the Mac app (R28.3). null until there is a download page: the claim screen then shows no link.
-export const MAC_APP_URL = null;
+// Where visitors download the Mac app (R29): the latest GitHub release page of the public repository, where the release notes explain the
+// first launch (the app is ad-hoc signed, not notarized). Set to null to hide both "Get the Mac app" links on the claim screen (R28.3).
+export const MAC_APP_URL = 'https://github.com/yomislight/bot-o-lantern/releases/latest';
 
 // The desktop pet's canvas mask (R28.1). The same maths as the last composer pass in workshop.js (`opts.desk`). Premultiplied RGBA in
 // and out, `edgePx` = the pixel's distance to the nearest canvas edge in CSS px. Alpha becomes at least the brightest channel (RGB never

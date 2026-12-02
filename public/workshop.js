@@ -19,7 +19,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { KINDS, STAGE, SLOTS, WARDROBE, EYE_COLORS, EYE_LEVELS, DEFAULT, sanitize, eyeColorOf, eyeLevelOf, eyeLevelGain, itemId } from './bots.js?v=9';
 import { t } from './i18n.js?v=24';
-import { fitFrame } from './companion-core.js?v=7';
+import { fitFrame } from './companion-core.js?v=8';
 import { createEmotion, POOL, ICONS } from './emotion.js?v=3';
 import { buildItem, preloadItems, itemReady as glbReady, idleStep, hasIdle, FIT, ANCHOR_K } from './wardrobe.js?v=5';
 

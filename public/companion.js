@@ -6,10 +6,10 @@
 // &desk=1 is the macOS app (desktop/mac): a transparent page; the toolbar, menu, drag and hit rectangles live in companion-desk.js,
 // which is imported only in that mode. Without desk=1 nothing below changes.
 import { t, applyLang } from './i18n.js?v=24';
-import { createWorkshop } from './workshop.js?v=34';
+import { createWorkshop } from './workshop.js?v=35';
 import { resolveBot, KINDS } from './bots.js?v=9';
 import { contextFor, pickIndex, speechKey } from './speech.js?v=1';
-import { IDLE_MS, NIGHT_GLOW, isNight, createPomodoro, fmtClock, deskSize, DESK_FEATHER_PX, DESK_CUT, DESK_KNEE } from './companion-core.js?v=7';
+import { IDLE_MS, NIGHT_GLOW, isNight, createPomodoro, fmtClock, deskSize, DESK_FEATHER_PX, DESK_CUT, DESK_KNEE } from './companion-core.js?v=8';
 
 const $ = (s) => document.querySelector(s);
 const q = new URLSearchParams(location.search);
@@ -163,7 +163,7 @@ try {
   addEventListener('pagehide', dispose, { once: true });
   if (DESK) { // toolbar, menu, drag, hit rectangles and window.bolDesk; a failure here leaves the bot running without them
     try {
-      const { initDesk } = await import('./companion-desk.js?v=11');
+      const { initDesk } = await import('./companion-desk.js?v=12');
       desk = initDesk({ ws, canvas: cv, bubbleEl, mock: q.get('mock') === '1', size: q.get('size'), pomodoro: deskPomodoro, pomoPhase: () => pomo.phase, hideBubble, sayKey, log });
     } catch (err) { console.error(err); }
   }
