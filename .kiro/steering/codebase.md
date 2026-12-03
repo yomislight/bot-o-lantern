@@ -4,7 +4,7 @@ inclusion: always
 
 # Codebase map — Haunted BT-4
 
-How the engine actually works, as read from the code on 2026-11-30 (post run 1, commit c783853).
+How the engine actually works, as read from the code on 2026-11-30 (post run 1, commit 96fafae).
 Line numbers are for `public/robot.js` (701 lines) unless stated. They drift; re-grep before relying on them.
 
 **Verification status.** Read in full (runs 1 and 2): `robot.js`, `index.html`, `play.html`, `style.css`, `i18n.js`, the Blender pipeline scripts, the design history file. The GLB `public/models/bt4_tr.glb` is binary and has **not** been parsed in either run (shell and sub-agent permission were denied; the grep and read tools refuse binary). The "GLB contents" section is derived from `tools/asset-pipeline/split_trellis.py` and `build_bt4.py`, which generated it. The first implementation run must execute the console snippet in that section and paste the real node list over it. Anything marked (unverified) is inferred.

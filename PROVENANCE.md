@@ -94,3 +94,7 @@ Measured on 2026-12-02 at commit `85b6f66` (round R29) with `git blame` on code 
 | Tests (`tests/`) | 1,445 | 100% |
 
 Up to that commit, 37 of the 41 commits contain code or specs written by Kiro. The other four are the pre-Kiro baseline, LICENSE with this file, `.gitignore`, and generated 3D files. Small exceptions inside Kiro's commits are listed in the entries above, for example prop placement numbers tuned by Claude Code from screenshots.
+
+## Dated entry: 2026-12-03 (public repository, Claude Code)
+
+Before the repository went public, its history was rewritten: commit messages were cleaned, and a local folder path prefix was removed from two older `.kiro` notes. The current files and all dates are unchanged, but every commit hash changed. The measurement in the entry above was taken at `85b6f66`, which is `d2c0fb7` in the public history. The hash references in `.kiro` were updated by Kiro (task 1r-4).
