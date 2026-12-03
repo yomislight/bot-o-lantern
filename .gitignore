@@ -17,3 +17,11 @@ tests/node_modules/
 # macOS desktop app build output
 desktop/mac/build/
 逐字稿_可修改.md
+英文提詞.md
+練習音檔/
+meiyanqianhou.mp4
+语音.m4a
+剪輯/
+
+# Claude Code local settings and handoff notes
+.claude/
