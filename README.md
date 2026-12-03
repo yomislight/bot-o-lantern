@@ -4,7 +4,7 @@ Your AI already has a brain. Bot-o-Lantern gives it a body. Build a 3D desktop c
 
 - **Live site:** https://bot-o-lantern.pages.dev
 - **Mac app download:** https://github.com/yomislight/bot-o-lantern/releases/latest
-- **Demo video:** VIDEO_LINK
+- **Demo video:** https://youtu.be/Morj6H7M8AY
 - **Category:** Costume Contest (Kiroween 2026)
 
 The site is free and needs no account.
